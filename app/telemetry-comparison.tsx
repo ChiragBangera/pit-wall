@@ -36,6 +36,7 @@ type Driver = {
 type Lap = {
   date_start: string;
   driver_number: number;
+  is_pit_in_lap: boolean;
   is_pit_out_lap: boolean;
   lap_duration: number;
   lap_number: number;
@@ -102,6 +103,12 @@ async function getData<T>(path: string): Promise<Envelope<T>> {
 function formatLap(seconds: number) {
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${(seconds % 60).toFixed(3).padStart(6, "0")}`;
+}
+
+function formatLapOption(lap: Lap) {
+  if (lap.is_pit_out_lap) return `Lap ${lap.lap_number} · OUT LAP`;
+  if (lap.is_pit_in_lap) return `Lap ${lap.lap_number} · IN LAP · ${formatLap(lap.lap_duration)}`;
+  return `Lap ${lap.lap_number} · ${formatLap(lap.lap_duration)}`;
 }
 
 function formatSession(session: Session) {
@@ -396,7 +403,13 @@ export function TelemetryComparison() {
     .sort((a, b) => a.lap_number - b.lap_number);
 
   const fastestDriverLap = (number: string) => driverLaps(number).reduce<Lap | undefined>(
-    (fastest, lap) => (!fastest || lap.lap_duration < fastest.lap_duration ? lap : fastest),
+    (fastest, lap) => (
+      lap.is_pit_in_lap || lap.is_pit_out_lap
+        ? fastest
+        : !fastest || lap.lap_duration < fastest.lap_duration
+          ? lap
+          : fastest
+    ),
     undefined,
   );
 
@@ -453,8 +466,9 @@ export function TelemetryComparison() {
         const response = await getData<HistoricalSessionData>(
           `/api/f1-archive/session?year=${season}&session_key=${selectedSession.session_key}`,
         );
-        const validLaps = response.data.laps.filter((lap) => lap.date_start && lap.lap_duration > 0 && !lap.is_pit_out_lap);
-        const fastestByDriver = [...validLaps]
+        const validLaps = response.data.laps.filter((lap) => lap.date_start && lap.lap_duration > 0);
+        const fastestByDriver = validLaps
+          .filter((lap) => !lap.is_pit_in_lap && !lap.is_pit_out_lap)
           .sort((a, b) => a.lap_duration - b.lap_duration)
           .filter((lap, index, all) => all.findIndex((item) => item.driver_number === lap.driver_number) === index);
         const availableDrivers = response.data.drivers.filter((driver) => fastestByDriver.some((lap) => lap.driver_number === driver.driver_number));
@@ -601,12 +615,12 @@ export function TelemetryComparison() {
         />
         <div className="driver-control driver-a" style={{ "--driver-color": colorA } as React.CSSProperties}>
           <Picker label="Driver A" value={driverA} options={drivers.filter((driver) => String(driver.driver_number) !== driverB).map((driver) => ({ value: String(driver.driver_number), label: `${driver.name_acronym} · ${driver.team_name}` }))} onChange={(value) => setDriver("a", value)} disabled={!drivers.length} />
-          <Picker label="Lap" value={lapA} options={driverLaps(driverA).map((lap) => ({ value: String(lap.lap_number), label: `Lap ${lap.lap_number} · ${formatLap(lap.lap_duration)}` }))} onChange={setLapA} disabled={!driverA} />
+          <Picker label="Lap" value={lapA} options={driverLaps(driverA).map((lap) => ({ value: String(lap.lap_number), label: formatLapOption(lap) }))} onChange={setLapA} disabled={!driverA} />
         </div>
         <div className="versus">VS</div>
         <div className="driver-control driver-b" style={{ "--driver-color": colorB } as React.CSSProperties}>
           <Picker label="Driver B" value={driverB} options={drivers.filter((driver) => String(driver.driver_number) !== driverA).map((driver) => ({ value: String(driver.driver_number), label: `${driver.name_acronym} · ${driver.team_name}` }))} onChange={(value) => setDriver("b", value)} disabled={!drivers.length} />
-          <Picker label="Lap" value={lapB} options={driverLaps(driverB).map((lap) => ({ value: String(lap.lap_number), label: `Lap ${lap.lap_number} · ${formatLap(lap.lap_duration)}` }))} onChange={setLapB} disabled={!driverB} />
+          <Picker label="Lap" value={lapB} options={driverLaps(driverB).map((lap) => ({ value: String(lap.lap_number), label: formatLapOption(lap) }))} onChange={setLapB} disabled={!driverB} />
         </div>
       </section>
 

@@ -33,6 +33,7 @@ type DriverRecord = {
 };
 
 type TimingLine = {
+  InPit?: boolean;
   NumberOfLaps?: number;
   PitOut?: boolean;
   LastLapTime?: { Value?: string };
@@ -62,6 +63,7 @@ export type HistoricalDriver = {
 export type HistoricalLap = {
   date_start: string;
   driver_number: number;
+  is_pit_in_lap: boolean;
   is_pit_out_lap: boolean;
   lap_duration: number;
   lap_number: number;
@@ -161,8 +163,53 @@ export async function fetchHistoricalSessions(year: number) {
 
 function parseTimingStream(text: string, sessionStart: string) {
   const startTime = new Date(sessionStart).getTime();
-  const pitOutLaps = new Map<number, number>();
   const laps = new Map<string, HistoricalLap>();
+  const driverStates = new Map<number, {
+    inPit: boolean;
+    lastFinishTime?: number;
+    numberOfLaps: number;
+    pitOutLap?: number;
+    pitOutTime?: number;
+  }>();
+
+  const addLap = ({
+    driverNumber,
+    duration,
+    finishTime,
+    lapNumber,
+    state,
+    isPitInLap,
+  }: {
+    driverNumber: number;
+    duration: number;
+    finishTime: number;
+    lapNumber: number;
+    state: {
+      lastFinishTime?: number;
+      pitOutLap?: number;
+      pitOutTime?: number;
+    };
+    isPitInLap: boolean;
+  }) => {
+    if (lapNumber < 1 || laps.has(`${driverNumber}:${lapNumber}`)) return;
+    const isPitOutLap = state.pitOutLap === lapNumber;
+    const start = isPitOutLap && state.pitOutTime
+      ? state.pitOutTime
+      : duration > 0
+        ? finishTime - duration * 1_000
+        : state.lastFinishTime;
+    if (!start || finishTime <= start) return;
+
+    laps.set(`${driverNumber}:${lapNumber}`, {
+      date_start: new Date(start).toISOString(),
+      driver_number: driverNumber,
+      is_pit_in_lap: isPitInLap,
+      is_pit_out_lap: isPitOutLap,
+      lap_duration: (finishTime - start) / 1_000,
+      lap_number: lapNumber,
+    });
+    state.lastFinishTime = finishTime;
+  };
 
   for (const rawLine of text.split("\n")) {
     const line = rawLine.trim();
@@ -176,22 +223,40 @@ function parseTimingStream(text: string, sessionStart: string) {
 
     for (const [number, timing] of Object.entries(update.Lines ?? {})) {
       const driverNumber = Number(number);
+      const state = driverStates.get(driverNumber) ?? { inPit: true, numberOfLaps: 0 };
+      driverStates.set(driverNumber, state);
+      if (timing.InPit !== undefined) state.inPit = timing.InPit;
       const numberOfLaps = Number(timing.NumberOfLaps);
+      const finishTime = startTime + elapsedMilliseconds(line.slice(0, 12));
+      const duration = lapSeconds(timing.LastLapTime?.Value);
+
       if (timing.PitOut && Number.isFinite(numberOfLaps)) {
-        pitOutLaps.set(driverNumber, numberOfLaps);
+        state.pitOutLap = numberOfLaps;
+        state.pitOutTime = finishTime;
       }
 
-      const duration = lapSeconds(timing.LastLapTime?.Value);
-      if (!duration || !Number.isFinite(numberOfLaps) || numberOfLaps < 2) continue;
-      const lapNumber = numberOfLaps - 1;
-      const finishTime = startTime + elapsedMilliseconds(line.slice(0, 12));
-      laps.set(`${driverNumber}:${lapNumber}`, {
-        date_start: new Date(finishTime - duration * 1_000).toISOString(),
-        driver_number: driverNumber,
-        is_pit_out_lap: pitOutLaps.get(driverNumber) === lapNumber,
-        lap_duration: duration,
-        lap_number: lapNumber,
-      });
+      if (Number.isFinite(numberOfLaps)) {
+        state.numberOfLaps = numberOfLaps;
+        if (numberOfLaps >= 2 && (!timing.PitOut || duration > 0)) {
+          addLap({
+            driverNumber,
+            duration,
+            finishTime,
+            lapNumber: numberOfLaps - 1,
+            state,
+            isPitInLap: false,
+          });
+        }
+      } else if (duration > 0 && state.numberOfLaps > 0) {
+        addLap({
+          driverNumber,
+          duration,
+          finishTime,
+          lapNumber: state.numberOfLaps,
+          state,
+          isPitInLap: state.inPit,
+        });
+      }
     }
   }
 
