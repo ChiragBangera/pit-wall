@@ -27,7 +27,7 @@ const JOLPICA_BASE_URL = process.env.JOLPICA_BASE_URL ?? "https://api.jolpi.ca/e
 const MULTIVIEWER_BASE_URL =
   process.env.MULTIVIEWER_BASE_URL ?? "https://api.multiviewer.app/api/v1";
 
-type DataSource = "openf1" | "jolpica" | "multiviewer";
+type DataSource = "openf1" | "jolpica" | "multiviewer" | "f1-archive";
 
 type OpenF1Token = {
   value: string;

@@ -51,6 +51,11 @@ type CarData = {
   throttle: number;
 };
 
+type HistoricalSessionData = {
+  drivers: Driver[];
+  laps: Lap[];
+};
+
 type CircuitCorner = {
   length: number;
   number: number;
@@ -87,7 +92,10 @@ async function getData<T>(path: string): Promise<Envelope<T>> {
     cache: "no-store",
     headers: { "Cache-Control": "no-cache" },
   });
-  if (!response.ok) throw new Error(`Request failed (${response.status})`);
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { error?: string } | null;
+    throw new Error(payload?.error ?? `Request failed (${response.status})`);
+  }
   return response.json();
 }
 
@@ -410,10 +418,8 @@ export function TelemetryComparison() {
       setTelemetryA([]);
       setTelemetryB([]);
       try {
-        const response = await getData<Session[]>(`/api/openf1/sessions?year=${season}`);
-        const sorted = response.data
-          .filter((session) => new Date(session.date_end).getTime() < Date.now())
-          .sort((a, b) => new Date(b.date_start).getTime() - new Date(a.date_start).getTime());
+        const response = await getData<Session[]>(`/api/f1-archive/sessions?year=${season}`);
+        const sorted = response.data;
         if (cancelled) return;
         setSessions(sorted);
         const requested = initialQuery.current?.get("session");
@@ -439,15 +445,14 @@ export function TelemetryComparison() {
       setTelemetryA([]);
       setTelemetryB([]);
       try {
-        const [driverResponse, lapResponse] = await Promise.all([
-          getData<Driver[]>(`/api/openf1/drivers?session_key=${selectedSession.session_key}`),
-          getData<Lap[]>(`/api/openf1/laps?session_key=${selectedSession.session_key}`),
-        ]);
-        const validLaps = lapResponse.data.filter((lap) => lap.date_start && lap.lap_duration > 0 && !lap.is_pit_out_lap);
+        const response = await getData<HistoricalSessionData>(
+          `/api/f1-archive/session?year=${season}&session_key=${selectedSession.session_key}`,
+        );
+        const validLaps = response.data.laps.filter((lap) => lap.date_start && lap.lap_duration > 0 && !lap.is_pit_out_lap);
         const fastestByDriver = [...validLaps]
           .sort((a, b) => a.lap_duration - b.lap_duration)
           .filter((lap, index, all) => all.findIndex((item) => item.driver_number === lap.driver_number) === index);
-        const availableDrivers = driverResponse.data.filter((driver) => fastestByDriver.some((lap) => lap.driver_number === driver.driver_number));
+        const availableDrivers = response.data.drivers.filter((driver) => fastestByDriver.some((lap) => lap.driver_number === driver.driver_number));
         setDrivers(availableDrivers);
         setLaps(validLaps);
 
@@ -483,20 +488,18 @@ export function TelemetryComparison() {
       }
     };
     void loadSession();
-  }, [selectedSession]);
+  }, [selectedSession, season]);
 
   useEffect(() => {
     if (!selectedLapA || !selectedLapB) return;
     const telemetryUrl = (lap: Lap) => {
-      const start = new Date(lap.date_start);
-      const end = new Date(start.getTime() + lap.lap_duration * 1000);
       const params = new URLSearchParams({
+        year: season,
         session_key: sessionKey,
         driver_number: String(lap.driver_number),
-        "date>=": start.toISOString(),
-        "date<=": end.toISOString(),
+        lap_number: String(lap.lap_number),
       });
-      return `/api/openf1/car_data?${params}`;
+      return `/api/f1-archive/telemetry?${params}`;
     };
 
     const loadTelemetry = async () => {
@@ -517,7 +520,7 @@ export function TelemetryComparison() {
       }
     };
     void loadTelemetry();
-  }, [selectedLapA, selectedLapB, sessionKey]);
+  }, [selectedLapA, selectedLapB, sessionKey, season]);
 
   useEffect(() => {
     if (!season || !sessionKey || !driverA || !driverB || !lapA || !lapB) return;
@@ -652,7 +655,7 @@ export function TelemetryComparison() {
         )}
       </section>
 
-      <footer><span>OpenF1 telemetry</span><span>MultiViewer circuit markers</span><span>No stored data</span></footer>
+      <footer><span>Formula 1 timing archive</span><span>MultiViewer circuit markers</span><span>No stored data</span></footer>
     </main>
   );
 }

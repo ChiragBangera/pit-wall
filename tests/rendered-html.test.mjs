@@ -22,6 +22,7 @@ test("server-renders the telemetry comparison view", async () => {
   assert.match(html, /Turn by turn/);
   assert.match(html, /Historical telemetry/);
   assert.match(html, /Season/);
+  assert.match(html, /Formula 1 timing archive/);
   assert.match(html, /No stored data/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/);
 });

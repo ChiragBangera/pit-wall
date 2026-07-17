@@ -3,14 +3,17 @@
 A stateless Formula 1 telemetry and timing dashboard. The first view compares
 two drivers' throttle and braking inputs turn by turn.
 
-Historical comparison is available for every completed OpenF1 session from
-2023 onward. Season, session, drivers, and laps are encoded in the URL so a
-comparison can be refreshed or shared without saving it locally.
+Historical comparison is available for every finalized Formula 1 timing
+session from 2023 onward. Season, session, drivers, and laps are encoded in the
+URL so a comparison can be refreshed or shared without saving it locally.
 
 ## Data sources
 
-- OpenF1 for live and historical telemetry, timing, sessions, weather, race
-  control, and radio when available.
+- Formula 1's finalized live-timing archive for historical session discovery,
+  drivers, laps, and car telemetry. Completed weekend sessions remain
+  selectable while another session is live.
+- OpenF1 for additional live and historical timing, weather, race control, and
+  radio when available.
 - Jolpica F1 for schedules, results, standings, and long-term historical data.
 - MultiViewer circuit metadata for dynamic turn markers.
 
@@ -28,6 +31,14 @@ npm run dev
 Open <http://localhost:3000>.
 
 ## Gateway endpoints
+
+The historical comparison uses:
+
+```text
+/api/f1-archive/sessions?year=2026
+/api/f1-archive/session?year=2026&session_key=11327
+/api/f1-archive/telemetry?year=2026&session_key=11327&driver_number=3&lap_number=9
+```
 
 OpenF1 resources are available at:
 
@@ -66,6 +77,7 @@ Responses use a consistent envelope:
 Optional environment variables:
 
 ```text
+F1_ARCHIVE_BASE_URL=https://livetiming.formula1.com/static
 OPENF1_BASE_URL=https://api.openf1.org/v1
 OPENF1_TOKEN_URL=https://api.openf1.org/token
 OPENF1_USERNAME=
