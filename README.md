@@ -1,13 +1,14 @@
 # Pole Position F1
 
-A stateless Formula 1 telemetry and timing foundation. Dashboard views will be
-added after their product requirements are defined.
+A stateless Formula 1 telemetry and timing dashboard. The first view compares
+two drivers' throttle and braking inputs turn by turn.
 
 ## Data sources
 
 - OpenF1 for live and historical telemetry, timing, sessions, weather, race
   control, and radio when available.
 - Jolpica F1 for schedules, results, standings, and long-term historical data.
+- MultiViewer circuit metadata for dynamic turn markers.
 
 All upstream requests run server-side with caching disabled. The project does
 not use a database, filesystem persistence, cookies, `localStorage`, or
@@ -63,4 +64,5 @@ Optional environment variables:
 ```text
 OPENF1_BASE_URL=https://api.openf1.org/v1
 JOLPICA_BASE_URL=https://api.jolpi.ca/ergast/f1
+MULTIVIEWER_BASE_URL=https://api.multiviewer.app/api/v1
 ```

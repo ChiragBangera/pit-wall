@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { headers } from "next/headers";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -12,17 +13,38 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  title: {
-    default: "Pole Position F1",
-    template: "%s | Pole Position F1",
-  },
-  description: "A live, stateless Formula 1 telemetry and timing dashboard.",
-  icons: {
-    icon: "/favicon.svg",
-    shortcut: "/favicon.svg",
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const requestHeaders = await headers();
+  const host = requestHeaders.get("x-forwarded-host") ?? requestHeaders.get("host") ?? "localhost:3000";
+  const protocol = requestHeaders.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  const origin = `${protocol}://${host}`;
+
+  return {
+    metadataBase: new URL(origin),
+    title: {
+      default: "Pole Position F1",
+      template: "%s | Pole Position F1",
+    },
+    description: "Compare Formula 1 throttle and braking inputs turn by turn.",
+    icons: {
+      icon: "/favicon.svg",
+      shortcut: "/favicon.svg",
+    },
+    openGraph: {
+      title: "Pole Position F1 — Throttle & Braking",
+      description: "Turn-by-turn Formula 1 driver input comparison.",
+      type: "website",
+      url: origin,
+      images: [{ url: `${origin}/og.png`, width: 1792, height: 1024, alt: "Pole Position F1 throttle and braking comparison" }],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: "Pole Position F1 — Throttle & Braking",
+      description: "Turn-by-turn Formula 1 driver input comparison.",
+      images: [`${origin}/og.png`],
+    },
+  };
+}
 
 export default function RootLayout({
   children,

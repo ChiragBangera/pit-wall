@@ -5,7 +5,6 @@ async function render(path = "/") {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
   const { default: worker } = await import(workerUrl.href);
-
   return worker.fetch(
     new Request(`http://localhost${path}`, { headers: { accept: "text/html" } }),
     { ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) } },
@@ -13,16 +12,14 @@ async function render(path = "/") {
   );
 }
 
-test("server-renders the stateless data foundation", async () => {
+test("server-renders the telemetry comparison view", async () => {
   const response = await render();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
-
   const html = await response.text();
-  assert.match(html, /Pole Position F1/);
-  assert.match(html, /Data foundation ready/);
-  assert.match(html, /No local storage/);
-  assert.match(html, /\/api\/openf1\/sessions/);
-  assert.match(html, /\/api\/jolpica\/current\/driverstandings\.json/);
+  assert.match(html, /Throttle &amp; braking/);
+  assert.match(html, /Driver inputs/);
+  assert.match(html, /Turn by turn/);
+  assert.match(html, /No stored data/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/);
 });

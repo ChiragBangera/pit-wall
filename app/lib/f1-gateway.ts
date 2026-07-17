@@ -23,12 +23,16 @@ export const OPENF1_RESOURCES = new Set([
 
 const OPENF1_BASE_URL = process.env.OPENF1_BASE_URL ?? "https://api.openf1.org/v1";
 const JOLPICA_BASE_URL = process.env.JOLPICA_BASE_URL ?? "https://api.jolpi.ca/ergast/f1";
+const MULTIVIEWER_BASE_URL =
+  process.env.MULTIVIEWER_BASE_URL ?? "https://api.multiviewer.app/api/v1";
+
+type DataSource = "openf1" | "jolpica" | "multiviewer";
 
 export class UpstreamError extends Error {
   constructor(
     message: string,
     readonly status: number,
-    readonly source: "openf1" | "jolpica",
+    readonly source: DataSource,
   ) {
     super(message);
   }
@@ -40,7 +44,7 @@ function createUpstreamUrl(base: string, path: string, searchParams: URLSearchPa
   return url;
 }
 
-async function fetchJson(source: "openf1" | "jolpica", url: URL) {
+async function fetchJson(source: DataSource, url: URL) {
   const response = await fetch(url, {
     cache: "no-store",
     headers: { accept: "application/json" },
@@ -78,7 +82,18 @@ export function fetchJolpica(path: string[], searchParams: URLSearchParams) {
   );
 }
 
-export function gatewayResponse(data: unknown, source: "openf1" | "jolpica") {
+export function fetchCircuit(circuitKey: string, year: string) {
+  if (!/^\d+$/.test(circuitKey) || !/^20\d{2}$/.test(year)) {
+    throw new UpstreamError("Invalid circuit request", 400, "multiviewer");
+  }
+
+  return fetchJson(
+    "multiviewer",
+    createUpstreamUrl(MULTIVIEWER_BASE_URL, `circuits/${circuitKey}/${year}`, new URLSearchParams()),
+  );
+}
+
+export function gatewayResponse(data: unknown, source: DataSource) {
   return Response.json(
     {
       source,
