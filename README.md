@@ -3,6 +3,10 @@
 A stateless Formula 1 telemetry and timing dashboard. The first view compares
 two drivers' throttle and braking inputs turn by turn.
 
+Historical comparison is available for every completed OpenF1 session from
+2023 onward. Season, session, drivers, and laps are encoded in the URL so a
+comparison can be refreshed or shared without saving it locally.
+
 ## Data sources
 
 - OpenF1 for live and historical telemetry, timing, sessions, weather, race
@@ -63,6 +67,16 @@ Optional environment variables:
 
 ```text
 OPENF1_BASE_URL=https://api.openf1.org/v1
+OPENF1_TOKEN_URL=https://api.openf1.org/token
+OPENF1_USERNAME=
+OPENF1_PASSWORD=
 JOLPICA_BASE_URL=https://api.jolpi.ca/ergast/f1
 MULTIVIEWER_BASE_URL=https://api.multiviewer.app/api/v1
 ```
+
+OpenF1 normally provides historical data from 2023 onward without
+authentication. During a live F1 session it temporarily restricts all API
+access, including past sessions. `OPENF1_USERNAME` and `OPENF1_PASSWORD` are
+optional server-only secrets for uninterrupted access; the gateway exchanges
+them for a short-lived token held only in process memory. No token or telemetry
+is persisted.

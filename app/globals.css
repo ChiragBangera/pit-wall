@@ -81,7 +81,7 @@ h1 { margin-bottom: 12px; font-size: clamp(2.6rem, 6vw, 5.5rem); font-weight: 64
 .freshness { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; border: 1px solid var(--border); border-radius: 999px; padding: 9px 12px; color: #929aa7; font: 0.67rem/1 var(--font-geist-mono), monospace; }
 .freshness svg { color: #49e2a5; }
 
-.control-deck { display: grid; grid-template-columns: minmax(260px, 1.2fr) minmax(270px, 1fr) 40px minmax(270px, 1fr); align-items: end; gap: 12px; border: 1px solid var(--border); border-radius: 14px; padding: 14px; background: rgba(16, 19, 25, 0.88); box-shadow: 0 20px 70px rgba(0,0,0,.24); }
+.control-deck { display: grid; grid-template-columns: 130px minmax(260px, 1.2fr) minmax(270px, 1fr) 40px minmax(270px, 1fr); align-items: end; gap: 12px; border: 1px solid var(--border); border-radius: 14px; padding: 14px; background: rgba(16, 19, 25, 0.88); box-shadow: 0 20px 70px rgba(0,0,0,.24); }
 .driver-control { display: grid; grid-template-columns: minmax(150px, 1.3fr) minmax(120px, 1fr); gap: 8px; border-top: 2px solid var(--driver-color); padding-top: 8px; }
 .picker { min-width: 0; }
 .picker > span { display: block; margin: 0 0 7px 2px; color: #777f8d; font: 700 0.62rem/1 var(--font-geist-mono), monospace; letter-spacing: .09em; text-transform: uppercase; }
@@ -122,7 +122,7 @@ footer { display: flex; justify-content: center; gap: 26px; padding-top: 28px; c
 
 @media (max-width: 1000px) {
   .control-deck { grid-template-columns: 1fr 1fr; }
-  .control-deck > .picker { grid-column: 1 / -1; }
+  .control-deck > .picker:nth-child(2) { grid-column: 2; }
   .versus { display: none; }
 }
 @media (max-width: 720px) {
@@ -130,6 +130,7 @@ footer { display: flex; justify-content: center; gap: 26px; padding-top: 28px; c
   .view-heading { display: block; padding-top: 40px; }
   .freshness { width: fit-content; margin-top: 22px; }
   .control-deck { grid-template-columns: 1fr; }
+  .control-deck > .picker:nth-child(2) { grid-column: auto; }
   .driver-control { grid-template-columns: 1fr; }
   .panel-heading { align-items: start; flex-direction: column; }
   .lap-comparison { align-items: start; flex-direction: column; gap: 8px; }

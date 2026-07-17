@@ -22,11 +22,19 @@ export const OPENF1_RESOURCES = new Set([
 ]);
 
 const OPENF1_BASE_URL = process.env.OPENF1_BASE_URL ?? "https://api.openf1.org/v1";
+const OPENF1_TOKEN_URL = process.env.OPENF1_TOKEN_URL ?? "https://api.openf1.org/token";
 const JOLPICA_BASE_URL = process.env.JOLPICA_BASE_URL ?? "https://api.jolpi.ca/ergast/f1";
 const MULTIVIEWER_BASE_URL =
   process.env.MULTIVIEWER_BASE_URL ?? "https://api.multiviewer.app/api/v1";
 
 type DataSource = "openf1" | "jolpica" | "multiviewer";
+
+type OpenF1Token = {
+  value: string;
+  expiresAt: number;
+};
+
+let openF1Token: OpenF1Token | null = null;
 
 export class UpstreamError extends Error {
   constructor(
@@ -44,14 +52,22 @@ function createUpstreamUrl(base: string, path: string, searchParams: URLSearchPa
   return url;
 }
 
-async function fetchJson(source: DataSource, url: URL) {
+async function fetchJson(source: DataSource, url: URL, headers?: HeadersInit) {
   const response = await fetch(url, {
     cache: "no-store",
-    headers: { accept: "application/json" },
+    headers: { accept: "application/json", ...headers },
     signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
   });
 
   if (!response.ok) {
+    if (source === "openf1" && response.status === 401 && !headers) {
+      throw new UpstreamError(
+        "OpenF1 temporarily locks historical data while a live F1 session is running. Access resumes after the session, or server-side OpenF1 credentials can unlock it now",
+        503,
+        source,
+      );
+    }
+
     throw new UpstreamError(
       `${source} returned ${response.status}`,
       response.status,
@@ -62,12 +78,65 @@ async function fetchJson(source: DataSource, url: URL) {
   return response.json();
 }
 
-export function fetchOpenF1(resource: string, searchParams: URLSearchParams) {
+async function getOpenF1AccessToken() {
+  const username = process.env.OPENF1_USERNAME;
+  const password = process.env.OPENF1_PASSWORD;
+
+  if (!username && !password) return null;
+  if (!username || !password) {
+    throw new UpstreamError(
+      "OpenF1 credentials are only partially configured",
+      500,
+      "openf1",
+    );
+  }
+
+  if (openF1Token && openF1Token.expiresAt > Date.now() + 60_000) {
+    return openF1Token.value;
+  }
+
+  const body = new URLSearchParams({ username, password });
+  const response = await fetch(OPENF1_TOKEN_URL, {
+    method: "POST",
+    cache: "no-store",
+    headers: {
+      accept: "application/json",
+      "content-type": "application/x-www-form-urlencoded",
+    },
+    body,
+    signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    throw new UpstreamError("OpenF1 authentication failed", 502, "openf1");
+  }
+
+  const payload = (await response.json()) as {
+    access_token?: string;
+    expires_in?: number;
+  };
+  if (!payload.access_token) {
+    throw new UpstreamError("OpenF1 authentication returned no token", 502, "openf1");
+  }
+
+  openF1Token = {
+    value: payload.access_token,
+    expiresAt: Date.now() + (payload.expires_in ?? 3_600) * 1_000,
+  };
+  return openF1Token.value;
+}
+
+export async function fetchOpenF1(resource: string, searchParams: URLSearchParams) {
   if (!OPENF1_RESOURCES.has(resource)) {
     throw new UpstreamError("Unsupported OpenF1 resource", 404, "openf1");
   }
 
-  return fetchJson("openf1", createUpstreamUrl(OPENF1_BASE_URL, resource, searchParams));
+  const token = await getOpenF1AccessToken();
+  return fetchJson(
+    "openf1",
+    createUpstreamUrl(OPENF1_BASE_URL, resource, searchParams),
+    token ? { Authorization: `Bearer ${token}` } : undefined,
+  );
 }
 
 export function fetchJolpica(path: string[], searchParams: URLSearchParams) {

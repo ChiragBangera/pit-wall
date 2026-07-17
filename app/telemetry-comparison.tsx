@@ -76,6 +76,11 @@ type CornerSummary = {
 
 const DEFAULT_A = "#5eead4";
 const DEFAULT_B = "#fbbf24";
+const CURRENT_YEAR = new Date().getUTCFullYear();
+const AVAILABLE_SEASONS = Array.from(
+  { length: CURRENT_YEAR - 2023 + 1 },
+  (_, index) => String(CURRENT_YEAR - index),
+);
 
 async function getData<T>(path: string): Promise<Envelope<T>> {
   const response = await fetch(path, {
@@ -354,6 +359,7 @@ function Picker({
 }
 
 export function TelemetryComparison() {
+  const [season, setSeason] = useState(String(CURRENT_YEAR));
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionKey, setSessionKey] = useState("");
   const [drivers, setDrivers] = useState<Driver[]>([]);
@@ -383,26 +389,46 @@ export function TelemetryComparison() {
 
   useEffect(() => {
     initialQuery.current = new URLSearchParams(window.location.search);
+    const requestedSeason = initialQuery.current.get("season");
+    const restoreSeason = async () => {
+      if (requestedSeason && AVAILABLE_SEASONS.includes(requestedSeason)) {
+        setSeason(requestedSeason);
+      }
+    };
+    void restoreSeason();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
     const loadSessions = async () => {
+      setLoading(true);
+      setError("");
+      setSessions([]);
+      setSessionKey("");
+      setDrivers([]);
+      setLaps([]);
+      setTelemetryA([]);
+      setTelemetryB([]);
       try {
-        const year = new Date().getUTCFullYear();
-        let response = await getData<Session[]>(`/api/openf1/sessions?year=${year}`);
-        if (!response.data.length) response = await getData<Session[]>(`/api/openf1/sessions?year=${year - 1}`);
+        const response = await getData<Session[]>(`/api/openf1/sessions?year=${season}`);
         const sorted = response.data
-          .filter((session) => new Date(session.date_start).getTime() <= Date.now())
+          .filter((session) => new Date(session.date_end).getTime() < Date.now())
           .sort((a, b) => new Date(b.date_start).getTime() - new Date(a.date_start).getTime());
+        if (cancelled) return;
         setSessions(sorted);
         const requested = initialQuery.current?.get("session");
-        const next = sorted.find((session) => String(session.session_key) === requested) ??
-          sorted.find((session) => new Date(session.date_end).getTime() < Date.now()) ?? sorted[0];
+        const next = sorted.find((session) => String(session.session_key) === requested) ?? sorted[0];
         setSessionKey(next ? String(next.session_key) : "");
       } catch (cause) {
+        if (cancelled) return;
         setError(cause instanceof Error ? cause.message : "Could not load sessions");
-        setLoading(false);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     };
     void loadSessions();
-  }, []);
+    return () => { cancelled = true; };
+  }, [season]);
 
   useEffect(() => {
     if (!selectedSession) return;
@@ -425,15 +451,20 @@ export function TelemetryComparison() {
         setDrivers(availableDrivers);
         setLaps(validLaps);
 
-        const requestedA = initialQuery.current?.get("driverA");
-        const requestedB = initialQuery.current?.get("driverB");
+        const restoreQuery = initialQuery.current?.get("session") === String(selectedSession.session_key);
+        const requestedA = restoreQuery ? initialQuery.current?.get("driverA") : null;
+        const requestedB = restoreQuery ? initialQuery.current?.get("driverB") : null;
         const nextA = fastestByDriver.find((lap) => String(lap.driver_number) === requestedA) ?? fastestByDriver[0];
         const nextB = fastestByDriver.find((lap) => String(lap.driver_number) === requestedB && lap.driver_number !== nextA?.driver_number) ??
           fastestByDriver.find((lap) => lap.driver_number !== nextA?.driver_number);
+        const requestedLapA = restoreQuery ? initialQuery.current?.get("lapA") : null;
+        const requestedLapB = restoreQuery ? initialQuery.current?.get("lapB") : null;
+        const nextLapA = validLaps.find((lap) => lap.driver_number === nextA?.driver_number && String(lap.lap_number) === requestedLapA) ?? nextA;
+        const nextLapB = validLaps.find((lap) => lap.driver_number === nextB?.driver_number && String(lap.lap_number) === requestedLapB) ?? nextB;
         setDriverA(nextA ? String(nextA.driver_number) : "");
-        setLapA(initialQuery.current?.get("lapA") ?? (nextA ? String(nextA.lap_number) : ""));
+        setLapA(nextLapA ? String(nextLapA.lap_number) : "");
         setDriverB(nextB ? String(nextB.driver_number) : "");
-        setLapB(initialQuery.current?.get("lapB") ?? (nextB ? String(nextB.lap_number) : ""));
+        setLapB(nextLapB ? String(nextLapB.lap_number) : "");
 
         let circuitResponse: Envelope<CircuitData> | null = null;
         for (let year = selectedSession.year; year >= selectedSession.year - 2 && !circuitResponse; year -= 1) {
@@ -489,10 +520,10 @@ export function TelemetryComparison() {
   }, [selectedLapA, selectedLapB, sessionKey]);
 
   useEffect(() => {
-    if (!sessionKey || !driverA || !driverB || !lapA || !lapB) return;
-    const params = new URLSearchParams({ session: sessionKey, driverA, lapA, driverB, lapB });
+    if (!season || !sessionKey || !driverA || !driverB || !lapA || !lapB) return;
+    const params = new URLSearchParams({ season, session: sessionKey, driverA, lapA, driverB, lapB });
     window.history.replaceState(null, "", `?${params}`);
-  }, [sessionKey, driverA, driverB, lapA, lapB]);
+  }, [season, sessionKey, driverA, driverB, lapA, lapB]);
 
   const trackLength = useMemo(() => calculateTrackLength(circuit), [circuit]);
   const corners = useMemo<CornerMarker[]>(() => {
@@ -531,7 +562,7 @@ export function TelemetryComparison() {
     <main className="dashboard-shell">
       <header className="dashboard-header">
         <div className="brand"><span>PP</span><strong>Pole Position</strong></div>
-        <div className="live-status"><Radio size={13} /><span>Dynamic data</span></div>
+        <div className="live-status"><Radio size={13} /><span>Historical telemetry</span></div>
       </header>
 
       <section className="view-heading">
@@ -547,6 +578,12 @@ export function TelemetryComparison() {
       </section>
 
       <section className="control-deck" aria-label="Comparison controls">
+        <Picker
+          label="Season"
+          value={season}
+          options={AVAILABLE_SEASONS.map((year) => ({ value: year, label: `${year} season` }))}
+          onChange={setSeason}
+        />
         <Picker
           label="Session"
           value={sessionKey}
@@ -566,7 +603,7 @@ export function TelemetryComparison() {
       </section>
 
       {error ? (
-        <section className="message-card error-card"><AlertCircle /><div><strong>Telemetry unavailable</strong><p>{error}. Try another completed session.</p></div></section>
+        <section className="message-card error-card"><AlertCircle /><div><strong>Telemetry unavailable</strong><p>{error}</p></div></section>
       ) : null}
 
       <section className="chart-panel">

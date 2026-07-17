@@ -20,6 +20,8 @@ test("server-renders the telemetry comparison view", async () => {
   assert.match(html, /Throttle &amp; braking/);
   assert.match(html, /Driver inputs/);
   assert.match(html, /Turn by turn/);
+  assert.match(html, /Historical telemetry/);
+  assert.match(html, /Season/);
   assert.match(html, /No stored data/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/);
 });
