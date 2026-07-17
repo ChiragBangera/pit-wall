@@ -393,7 +393,12 @@ export function TelemetryComparison() {
 
   const driverLaps = (number: string) => laps
     .filter((lap) => String(lap.driver_number) === number)
-    .sort((a, b) => a.lap_duration - b.lap_duration);
+    .sort((a, b) => a.lap_number - b.lap_number);
+
+  const fastestDriverLap = (number: string) => driverLaps(number).reduce<Lap | undefined>(
+    (fastest, lap) => (!fastest || lap.lap_duration < fastest.lap_duration ? lap : fastest),
+    undefined,
+  );
 
   useEffect(() => {
     initialQuery.current = new URLSearchParams(window.location.search);
@@ -544,7 +549,7 @@ export function TelemetryComparison() {
   })), [corners, telemetryA, telemetryB, trackLength]);
 
   const setDriver = (side: "a" | "b", value: string) => {
-    const fastest = driverLaps(value)[0];
+    const fastest = fastestDriverLap(value);
     if (side === "a") {
       setDriverA(value);
       setLapA(fastest ? String(fastest.lap_number) : "");
