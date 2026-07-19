@@ -32,10 +32,10 @@ type CarData = {
   rpm: number; speed: number; throttle: number; x: number | null; y: number | null;
 };
 type HistoricalSessionData = { drivers: Driver[]; laps: Lap[] };
-type CircuitCorner = { length: number; number: number };
+type CircuitCorner = { angle?: number; length: number; number: number };
 type CircuitData = {
   circuitLengthKm?: number; circuitName: string; corners: CircuitCorner[]; trackPositionTime: number[];
-  x: number[]; y: number[]; year: number;
+  rotation?: number; x: number[]; y: number[]; year: number;
 };
 type TelemetrySample = CarData & { distance: number; progress: number };
 type CornerMarker = { number: number; progress: number };
@@ -93,7 +93,51 @@ const AVAILABLE_SEASONS = Array.from(
   (_, index) => String(CURRENT_YEAR - index),
 );
 const MAX_DRIVERS = 4;
+const BRAKE_TIE_METRES = 0.5;
 const SPEED_TIE_KPH = 1;
+// Official 2026 F1 naming for the current Spa layout. Other circuits fall back
+// to their numbered turns until an authoritative name set is available.
+const CIRCUIT_CORNER_NAMES: Record<string, Record<number, string>> = {
+  spafrancorchamps: {
+    1: "La Source",
+    2: "Le Raidillon de l’Eau Rouge",
+    3: "Le Raidillon de l’Eau Rouge",
+    4: "Le Raidillon de l’Eau Rouge",
+    5: "Les Combes",
+    6: "Les Combes",
+    7: "Malmedy",
+    8: "Bruxelles",
+    9: "Jacky Ickx Curve",
+    10: "Pouhon",
+    11: "Pouhon",
+    12: "Fagnes",
+    13: "Fagnes",
+    14: "Campus",
+    15: "Curve Paul Frère",
+    16: "Blanchimont",
+    17: "Blanchimont",
+    18: "Bus Stop",
+    19: "Bus Stop",
+  },
+};
+
+function normalizedCircuitName(value: string) {
+  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+}
+
+function circuitCornerName(circuit: CircuitData, number: number) {
+  return CIRCUIT_CORNER_NAMES[normalizedCircuitName(circuit.circuitName)]?.[number] ?? null;
+}
+
+function rotateCircuitPoint(point: CircuitPoint, rotationDegrees: number): CircuitPoint {
+  const radians = rotationDegrees * Math.PI / 180;
+  const cosine = Math.cos(radians);
+  const sine = Math.sin(radians);
+  return [
+    point[0] * cosine - point[1] * sine,
+    point[0] * sine + point[1] * cosine,
+  ];
+}
 
 function driverTeamColor(driver: Driver | undefined, index: number) {
   const raw = driver?.team_colour?.trim().replace(/^#/, "") ?? "";
@@ -563,8 +607,8 @@ function cornerMetrics(
 function offsetLabel(value: number | null) {
   if (value === null) return "No isolated onset";
   const metres = Math.abs(Math.round(value));
-  if (metres < 2) return "At turn";
-  return value < 0 ? `${metres} m before` : `${metres} m after`;
+  if (metres < 2) return "At marker (est.)";
+  return value < 0 ? `~${metres} m before` : `~${metres} m after`;
 }
 
 function highestValueIndices(entries: Array<{ index: number; value: number }>, tolerance: number) {
@@ -577,26 +621,20 @@ function highestValueIndices(entries: Array<{ index: number; value: number }>, t
 
 function brakeContest(metrics: CornerMetric[]) {
   const entries = metrics
-    .map((metric, index) => ({ index, window: metric.brakeWindow }))
-    .filter((entry): entry is { index: number; window: NonNullable<CornerMetric["brakeWindow"]> } => entry.window !== null);
+    .map((metric, index) => ({ index, value: metric.brakeOffset }))
+    .filter((entry): entry is { index: number; value: number } => entry.value !== null);
   if (metrics.length < 2 || entries.length !== metrics.length) {
-    return { comparable: false, contenders: [] as number[], winner: null as number | null };
+    return { comparable: false, contenders: [] as number[], margin: null as number | null, winner: null as number | null };
   }
-
-  for (const entry of entries) {
-    const latestRival = Math.max(...entries
-      .filter((rival) => rival.index !== entry.index)
-      .map((rival) => rival.window.latest));
-    if (entry.window.earliest > latestRival) {
-      return { comparable: true, contenders: [entry.index], winner: entry.index };
-    }
-  }
-
-  const latestLowerBound = Math.max(...entries.map((entry) => entry.window.earliest));
+  const ranked = [...entries].sort((a, b) => b.value - a.value);
+  const contenders = ranked
+    .filter((entry) => ranked[0].value - entry.value <= BRAKE_TIE_METRES)
+    .map((entry) => entry.index);
   return {
     comparable: true,
-    contenders: entries.filter((entry) => entry.window.latest >= latestLowerBound).map((entry) => entry.index),
-    winner: null,
+    contenders,
+    margin: contenders.length === 1 ? ranked[0].value - ranked[1].value : null,
+    winner: contenders.length === 1 ? contenders[0] : null,
   };
 }
 
@@ -695,6 +733,18 @@ function CircuitDominanceMap({
   const displayShares = useMemo(() => dominance ? reconciledPercentages([
     ...dominance.driverShares, dominance.tieShare, dominance.unavailableShare,
   ]) : [], [dominance]);
+  const cornerNameGroups = useMemo(() => {
+    if (!circuit) return [];
+    const groups: Array<{ end: number; name: string; start: number }> = [];
+    for (const corner of [...circuit.corners].sort((a, b) => a.number - b.number)) {
+      const name = circuitCornerName(circuit, corner.number);
+      if (!name) continue;
+      const previous = groups.at(-1);
+      if (previous && previous.name === name && previous.end + 1 === corner.number) previous.end = corner.number;
+      else groups.push({ end: corner.number, name, start: corner.number });
+    }
+    return groups;
+  }, [circuit]);
 
   useEffect(() => {
     const geometry = circuitGeometry(circuit);
@@ -707,8 +757,9 @@ function CircuitDominanceMap({
     void import("./echarts-client").then(({ echarts }) => {
       if (disposed) return;
       chart = echarts.init(chartElement, undefined, { renderer: "canvas" });
-      const xValues = dominance.points.map((point) => point[0]);
-      const yValues = dominance.points.map((point) => point[1]);
+      const displayPoints = dominance.points.map((point) => rotateCircuitPoint(point, circuit.rotation ?? 0));
+      const xValues = displayPoints.map((point) => point[0]);
+      const yValues = displayPoints.map((point) => point[1]);
       const rawBounds = {
         maxX: Math.max(...xValues), maxY: Math.max(...yValues),
         minX: Math.min(...xValues), minY: Math.min(...yValues),
@@ -735,10 +786,30 @@ function CircuitDominanceMap({
       };
       const bounds = axisBounds();
       const cornerData = circuit.corners.map((corner) => {
-        const point = circuitPointAtDistance(circuit, geometry, corner.length);
+        const point = rotateCircuitPoint(
+          circuitPointAtDistance(circuit, geometry, corner.length),
+          circuit.rotation ?? 0,
+        );
+        const progress = Math.min(100, Math.max(0, corner.length / geometry.length * 100));
+        const speeds = comparisons.map((item) => ({
+          acronym: item.driver.name_acronym,
+          color: item.color,
+          value: speedAtProgress(telemetry[item.key] ?? [], progress),
+        }));
+        const ranked = speeds
+          .filter((entry): entry is { acronym: string; color: string; value: number } => entry.value !== null)
+          .sort((a, b) => b.value - a.value);
+        const leader = ranked.length === comparisons.length
+          ? ranked[0].value - ranked[1].value > SPEED_TIE_KPH ? `${ranked[0].acronym} leads` : "Too close to separate"
+          : "Incomplete telemetry";
         return {
           name: `T${corner.number}`,
           value: point,
+          cornerName: circuitCornerName(circuit, corner.number),
+          cornerNumber: corner.number,
+          distanceKm: (progress / 100) * (circuit.circuitLengthKm ?? geometry.length / 10_000),
+          leader,
+          speeds,
           label: { position: point[0] < centroidX ? "left" : "right" },
         };
       });
@@ -750,14 +821,14 @@ function CircuitDominanceMap({
         return {
           name,
           type: "line",
-          data: run.points,
+          data: run.points.map((point) => rotateCircuitPoint(point, circuit.rotation ?? 0)),
           symbol: "none",
           silent: false,
           z: 2,
           lineStyle: {
             color: comparison?.color ?? (run.owner === "tie" ? "#9aa6b5" : "#d5dbe4"),
             type: comparison?.lineType ?? (run.owner === "unavailable" ? "dashed" : "solid"),
-            width: 8,
+            width: 10,
           },
           emphasis: { disabled: true },
         };
@@ -772,28 +843,50 @@ function CircuitDominanceMap({
           borderColor: "#ccd3df",
           borderWidth: 1,
           textStyle: { color: "#172033", fontFamily: "monospace" },
-          formatter: (params: unknown) => (params as { seriesName?: string }).seriesName ?? "",
+          formatter: (params: unknown) => {
+            const item = params as {
+              data?: {
+                cornerName?: string | null;
+                cornerNumber?: number;
+                distanceKm?: number;
+                leader?: string;
+                speeds?: Array<{ acronym: string; value: number | null }>;
+              };
+              seriesName?: string;
+            };
+            if (!item.data?.cornerNumber) return item.seriesName ?? "";
+            const title = `T${item.data.cornerNumber}${item.data.cornerName ? ` · ${item.data.cornerName}` : ""}`;
+            const speedLines = item.data.speeds?.map((entry) => (
+              `${entry.acronym}: ${entry.value === null ? "—" : `${Math.round(entry.value)} kph`}`
+            )) ?? [];
+            return [
+              `<strong>${title}</strong>`,
+              `${item.data.distanceKm?.toFixed(2) ?? "—"} km from start / finish`,
+              `<strong>${item.data.leader ?? ""}</strong> at the turn marker`,
+              ...speedLines,
+            ].join("<br/>");
+          },
         },
         xAxis: { type: "value", show: false, min: bounds.minX, max: bounds.maxX },
-        yAxis: { type: "value", show: false, inverse: true, min: bounds.minY, max: bounds.maxY },
+        yAxis: { type: "value", show: false, min: bounds.minY, max: bounds.maxY },
         series: [
           {
             name: "Circuit",
             type: "line",
-            data: dominance.points,
+            data: displayPoints,
             symbol: "none",
             silent: true,
             z: 1,
-            lineStyle: { color: "#e1e6ed", width: 16 },
+            lineStyle: { color: "#cbd3de", shadowBlur: 13, shadowColor: "rgba(38,50,70,.2)", shadowOffsetY: 7, width: 24 },
           },
           ...dominanceSeries,
           {
             name: "Turns",
             type: "scatter",
             data: cornerData,
-            symbolSize: 7,
+            symbolSize: 10,
             z: 4,
-            itemStyle: { color: "#ffffff", borderColor: "#172033", borderWidth: 1.5 },
+            itemStyle: { color: "#ffffff", borderColor: "#172033", borderWidth: 2 },
             label: {
               show: true,
               formatter: "{b}",
@@ -805,12 +898,11 @@ function CircuitDominanceMap({
               borderRadius: 3,
               padding: [2, 3],
             },
-            tooltip: { formatter: (params: unknown) => (params as { name?: string }).name ?? "Turn" },
           },
           {
             name: "Start / finish",
             type: "scatter",
-            data: [{ name: "S/F", value: dominance.points[0] }],
+            data: [{ name: "S/F", value: displayPoints[0] }],
             symbol: "rect",
             symbolSize: 10,
             z: 5,
@@ -837,7 +929,7 @@ function CircuitDominanceMap({
       observer?.disconnect();
       chart?.dispose();
     };
-  }, [circuit, comparisons, dominance]);
+  }, [circuit, comparisons, dominance, telemetry]);
 
   if (!dominance) return null;
   return (
@@ -848,6 +940,12 @@ function CircuitDominanceMap({
       </div>
       <div className="dominance-layout">
         <div className="circuit-dominance-map" ref={chartRef} role="img" aria-label="Circuit map colored by which selected driver is faster at each distance-matched segment" />
+        {cornerNameGroups.length ? <div className="corner-name-legend" aria-label="Named circuit corners">
+          <span>Named corners</span>
+          <div>{cornerNameGroups.map((group) => (
+            <span key={`${group.start}-${group.end}`}><b>{group.start === group.end ? `T${group.start}` : `T${group.start}–T${group.end}`}</b>{group.name}</span>
+          ))}</div>
+        </div> : null}
         <div className="dominance-legend" aria-label="Share of circuit distance led on speed">
           <span className="dominance-legend-title">Distance led</span>
           {comparisons.map((item, index) => (
@@ -861,7 +959,7 @@ function CircuitDominanceMap({
           {dominance.unavailableShare > 0 ? <div className="unavailable"><i /><span><b>Unavailable</b><small>Incomplete selected-lap coverage</small></span><strong>{displayShares[comparisons.length + 1].toFixed(1)}%</strong></div> : null}
         </div>
       </div>
-      <p className="dominance-definition">The closed circuit is resampled in equal physical-distance segments. Every segment compares all selected laps at the same track position; grey is neutral when the lead is 1 kph or less. Team colors come from the official driver entry, with a dashed trace when selected teammates share a color.</p>
+      <p className="dominance-definition">The provider&apos;s official display rotation is applied to the raw circuit coordinates; telemetry projection remains untouched. The closed circuit is resampled in equal physical-distance segments, and every segment compares all selected laps at the same track position. Grey is neutral when the lead is 1 kph or less. Hover a turn marker for its name, lap distance, and every selected driver&apos;s speed at that point.</p>
     </div>
   );
 }
@@ -1245,16 +1343,6 @@ export function TelemetryComparison() {
     }));
   }, [circuit, trackLength]);
   const telemetryReady = comparisons.length >= 2 && comparisons.every((item) => telemetry[item.key]?.length);
-  const summaries = useMemo<CornerSummary[]>(() => telemetryReady ? corners.map((corner, index) => ({
-    number: corner.number,
-    metrics: comparisons.map((item) => cornerMetrics(
-      telemetry[item.key] ?? [], corner, corners[index - 1], corners[index + 1], trackLength / 10,
-    )),
-  })) : [], [telemetryReady, corners, comparisons, telemetry, trackLength]);
-  const cornerBattle = useMemo(
-    () => cornerBattleScores(summaries, comparisons.length),
-    [summaries, comparisons.length],
-  );
   const lapDistanceKm = useMemo(() => {
     if (circuit?.circuitLengthKm && circuit.circuitLengthKm > 0) return circuit.circuitLengthKm;
     if (trackLengthMetres > 0) return trackLengthMetres / 1_000;
@@ -1264,6 +1352,16 @@ export function TelemetryComparison() {
     });
     return measured.length ? measured.reduce((sum, distance) => sum + distance, 0) / measured.length / 1_000 : 1;
   }, [circuit, comparisons, telemetry, trackLengthMetres]);
+  const summaries = useMemo<CornerSummary[]>(() => telemetryReady ? corners.map((corner, index) => ({
+    number: corner.number,
+    metrics: comparisons.map((item) => cornerMetrics(
+      telemetry[item.key] ?? [], corner, corners[index - 1], corners[index + 1], lapDistanceKm * 1_000,
+    )),
+  })) : [], [telemetryReady, corners, comparisons, telemetry, lapDistanceKm]);
+  const cornerBattle = useMemo(
+    () => cornerBattleScores(summaries, comparisons.length),
+    [summaries, comparisons.length],
+  );
   const sectorSummaries = useMemo<SectorSummary[]>(() => [0, 1, 2].map((sectorIndex) => {
     const times = comparisons.map((item) => lapSectors(item.lap)[sectorIndex] ?? null);
     if (sectorIndex === 2 || !telemetryReady) return { boundary: null, number: sectorIndex + 1, times };
@@ -1437,8 +1535,8 @@ export function TelemetryComparison() {
           <div className="battle-grid">
             <CornerBattleCard
               comparisons={comparisons}
-              description="Latest clearly separated brake onset"
-              noVerdictLabel="no comparable onset"
+              description="Smallest estimated distance before the marker"
+              noVerdictLabel="no common onset"
               title="Latest braking"
               ties={cornerBattle.brakeTies}
               total={cornerBattle.totalCorners}
@@ -1457,12 +1555,12 @@ export function TelemetryComparison() {
             />
           </div>
           <CircuitDominanceMap circuit={circuit} comparisons={comparisons} telemetry={telemetry} />
-          <p className="battle-definition">Each numbered turn is accounted exactly once per contest. Braking wins require an isolated onset for every selected driver and non-overlapping broadcast sampling intervals; flat-out turns or incomplete onsets remain neutral. Corner speed is the distance-weighted average inside the same physical turn window for every driver. Near-equal results are shown as too close to call.</p>
+          <p className="battle-definition">Latest braking now ranks the displayed estimate directly: the driver with the smallest metres-before value wins when every selected driver has an isolated onset. The estimate is the midpoint between the broadcast channel&apos;s last OFF and first ON sample, so it is useful for relative comparison but not survey-grade absolute distance. Flat-out turns and shared braking events across a corner complex remain neutral. Corner speed is the distance-weighted average inside the same physical turn window for every driver.</p>
         </> : <div className="message-card"><AlertCircle /><div><strong>Corner contest unavailable</strong><p>Telemetry from at least two selected laps is required.</p></div></div>}
       </section>
 
       <section className="corner-panel">
-        <div className="panel-heading"><div><p className="eyebrow">Turn-by-turn insight</p><h2>Where each driver commits</h2></div><p className="corner-note">Scroll the table to inspect each turn. Brake onset is measured relative to its turn marker.</p></div>
+        <div className="panel-heading"><div><p className="eyebrow">Turn-by-turn insight</p><h2>Where each driver commits</h2></div><p className="corner-note">Scroll the table to inspect each turn. Brake onset is an estimate relative to its shared geometry marker.</p></div>
         {summaries.length ? <div className="corner-table" role="region" aria-label="Scrollable turn-by-turn driver comparison" tabIndex={0} style={{ "--comparison-count": comparisons.length, "--corner-row-min": `${Math.max(720, 360 + comparisons.length * 155)}px` } as React.CSSProperties}>
           <div className="corner-row corner-table-head"><span>Turn</span>{comparisons.map((item) => <span className="corner-driver-heading" key={item.key} style={{ "--driver-color": item.color } as React.CSSProperties}><i />{item.driver.name_acronym}</span>)}<span>Turn winners</span></div>
           {summaries.map((summary) => {
@@ -1476,10 +1574,10 @@ export function TelemetryComparison() {
             const bestSpeed = speeds.length ? Math.max(...speeds.map((entry) => entry.value)) : null;
             const names = (indices: number[]) => indices.map((index) => comparisons[index]?.driver.name_acronym).filter(Boolean).join(" / ");
             const brakeResult = !braking.comparable
-              ? "No comparable onset"
+              ? "No common onset"
               : braking.winner !== null
-                ? names([braking.winner])
-                : `Too close · ${names(braking.contenders)}`;
+                ? `${names([braking.winner])} · ${braking.margin?.toFixed(1)} m later`
+                : `Same estimate · ${names(braking.contenders)}`;
             const speedResult = speedWinners.length === 1
               ? `${names(speedWinners)} · ${bestSpeed?.toFixed(1)} kph`
               : speedWinners.length > 1
@@ -1488,11 +1586,11 @@ export function TelemetryComparison() {
             return <div className="corner-row" key={summary.number}>
               <strong>T{summary.number}</strong>
               {summary.metrics.map((metric, index) => <div className="corner-metric" style={{ "--driver-color": comparisons[index]?.color } as React.CSSProperties} key={comparisons[index]?.key ?? index}>
-                <b>{offsetLabel(metric.brakeOffset)}</b>
+                <b title={metric.brakeWindow ? `Brake-onset sampling window: ${Math.abs(metric.brakeWindow.latest - metric.brakeWindow.earliest).toFixed(1)} m` : undefined}>{offsetLabel(metric.brakeOffset)}</b>
                 <small>{metric.cornerSpeed === null ? "—" : metric.cornerSpeed.toFixed(1)} avg · {metric.apexSpeed === null ? "—" : Math.round(metric.apexSpeed)} min kph</small>
                 <small>{metric.minThrottle === null ? "—" : `${metric.minThrottle}%`} minimum throttle</small>
               </div>)}
-              <div className="corner-insight"><span><small>Latest brake</small><b>{brakeResult}</b></span><span><small>Corner speed</small><b>{speedResult}</b></span></div>
+              <div className="corner-insight"><span><small>Latest brake estimate</small><b>{brakeResult}</b></span><span><small>Corner speed</small><b>{speedResult}</b></span></div>
             </div>;
           })}
         </div> : <div className="message-card"><AlertCircle /><div><strong>Corner markers unavailable</strong><p>The full-lap telemetry overlay remains available.</p></div></div>}

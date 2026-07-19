@@ -213,12 +213,16 @@ h1 { margin-bottom: 13px; font-size: clamp(2.5rem, 5vw, 4.8rem); font-weight: 69
 .dominance-heading span { color: #172033; font-size: 1rem; font-weight: 760; }
 .dominance-heading small { color: #687386; font-size: .68rem; }
 .dominance-heading > strong { border: 1px solid #cbd3df; border-radius: 999px; padding: 7px 9px; background: #fff; color: #536075; font: 710 .57rem/1 var(--font-geist-mono), monospace; text-transform: uppercase; }
-.dominance-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(245px, .32fr); gap: 16px; }
-.circuit-dominance-map { width: 100%; height: 410px; border: 1px solid #d8dee8; border-radius: 13px; background: #fff; }
-.dominance-legend { display: grid; align-content: center; gap: 8px; border: 1px solid #d8dee8; border-radius: 13px; padding: 15px; background: #fff; }
-.dominance-legend-title { margin-bottom: 3px; color: #667085; font: 750 .58rem/1 var(--font-geist-mono), monospace; letter-spacing: .08em; text-transform: uppercase; }
-.dominance-legend > div { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 9px; border-bottom: 1px solid #e4e8ee; padding: 8px 0; }
-.dominance-legend > div:last-child { border-bottom: 0; }
+.dominance-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.circuit-dominance-map { width: 100%; height: clamp(460px, 40vw, 580px); border: 1px solid #d8dee8; border-radius: 15px; background: radial-gradient(circle at 50% 45%, #fff 0, #fff 42%, #f6f8fb 100%); }
+.corner-name-legend { display: grid; gap: 10px; border: 1px solid #d8dee8; border-radius: 12px; padding: 13px 15px; background: #fff; }
+.corner-name-legend > span { color: #667085; font: 750 .58rem/1 var(--font-geist-mono), monospace; letter-spacing: .08em; text-transform: uppercase; }
+.corner-name-legend > div { display: flex; flex-wrap: wrap; gap: 7px; }
+.corner-name-legend > div > span { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #d8dee8; border-radius: 999px; padding: 6px 8px; background: #f8f9fb; color: #4f5b6f; font-size: .61rem; }
+.corner-name-legend b { color: #172033; font: 780 .57rem/1 var(--font-geist-mono), monospace; }
+.dominance-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-content: center; gap: 8px; border: 1px solid #d8dee8; border-radius: 13px; padding: 15px; background: #fff; }
+.dominance-legend-title { grid-column: 1 / -1; margin-bottom: 3px; color: #667085; font: 750 .58rem/1 var(--font-geist-mono), monospace; letter-spacing: .08em; text-transform: uppercase; }
+.dominance-legend > div { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 9px; border: 1px solid #e1e5eb; border-radius: 9px; padding: 10px; background: #fbfcfe; }
 .dominance-legend > div > i { width: 22px; height: 5px; border-radius: 999px; background: var(--driver-color); }
 .dominance-legend > div > i.dashed { background: repeating-linear-gradient(90deg, var(--driver-color) 0 6px, transparent 6px 9px); }
 .dominance-legend > div > span { display: grid; gap: 3px; min-width: 0; }
@@ -281,8 +285,7 @@ footer { display: flex; justify-content: center; gap: 26px; padding-top: 28px; c
   .battle-card-heading { align-items: start; flex-direction: column; }
   .battle-card-heading > div:last-child { justify-items: start; text-align: left; }
   .dominance-heading { align-items: start; flex-direction: column; }
-  .dominance-layout { grid-template-columns: 1fr; }
-  .circuit-dominance-map { height: 330px; }
+  .circuit-dominance-map { height: 360px; }
   .corner-table { max-height: min(62vh, 520px); }
   .corner-note { text-align: left; }
   footer { flex-wrap: wrap; gap: 10px 18px; }
