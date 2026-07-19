@@ -8,7 +8,9 @@ tyre compound shown alongside the selection.
 Historical comparison is available for every finalized Formula 1 timing
 session from 2023 onward. Season, session, drivers, lap modes, and laps are
 encoded in the URL so a comparison can be refreshed or shared without saving
-it locally.
+it locally. Shared URLs preserve their explicit lap choices on first load;
+changing the season or session keeps available selected drivers and resets each
+one to their fastest valid lap in the new session.
 
 Telemetry is aligned by projecting the official car-position coordinates onto
 the same circuit polyline that supplies the turn markers. Physical
@@ -24,6 +26,9 @@ All visible drivers are resampled onto a shared 0.1% distance grid so a hover
 tooltip reports every comparison series at the same point on the lap.
 Official S1, S2, and S3 timing splits are shown for each selected lap with
 best-sector deltas, and the S1/S2 and S2/S3 boundaries are marked on the chart.
+The corner contest counts outright latest-braking and distance-weighted
+corner-speed wins across the selected drivers, separates ties, and keeps the
+detailed turn table in a keyboard-accessible scroll region.
 The chart presents published circuit distance in kilometres, with measured
 circuit geometry as a fallback when published length metadata is unavailable.
 

@@ -52,8 +52,22 @@ type Comparison = {
   label: string;
   lap: Lap;
 };
-type CornerMetric = { brakeOffset: number | null; minThrottle: number; apexSpeed: number | null };
+type CornerMetric = {
+  apexSpeed: number | null;
+  brakeOffset: number | null;
+  brakeWindow: { earliest: number; latest: number } | null;
+  cornerSpeed: number | null;
+  minThrottle: number | null;
+};
 type CornerSummary = { number: number; metrics: CornerMetric[] };
+type CornerBattle = {
+  brakeCorners: number;
+  brakeTies: number;
+  brakeWins: number[];
+  speedCorners: number;
+  speedTies: number;
+  speedWins: number[];
+};
 type InputTotals = { brake: number; throttle: number };
 type ChartMetric = "inputs" | "speed";
 type SectorSummary = { boundary: number | null; number: number; times: Array<number | null> };
@@ -65,6 +79,29 @@ const AVAILABLE_SEASONS = Array.from(
   (_, index) => String(CURRENT_YEAR - index),
 );
 const MAX_DRIVERS = 4;
+const SPEED_TIE_KPH = 1;
+
+function fastestSelectionsForDrivers(availableDrivers: Driver[], preferred: Selection[] = []) {
+  const availableNumbers = new Set(availableDrivers.map((driver) => String(driver.driver_number)));
+  const driverNumbers: string[] = [];
+
+  for (const selection of preferred) {
+    if (!availableNumbers.has(selection.driverNumber) || driverNumbers.includes(selection.driverNumber)) continue;
+    driverNumbers.push(selection.driverNumber);
+  }
+  const targetCount = Math.min(MAX_DRIVERS, Math.max(2, driverNumbers.length));
+  for (const driver of availableDrivers) {
+    const driverNumber = String(driver.driver_number);
+    if (!driverNumbers.includes(driverNumber)) driverNumbers.push(driverNumber);
+    if (driverNumbers.length >= targetCount) break;
+  }
+
+  return driverNumbers.slice(0, targetCount).map((driverNumber) => ({
+    driverNumber,
+    lapMode: "fastest" as const,
+    lapNumber: "",
+  }));
+}
 
 async function getData<T>(path: string): Promise<Envelope<T>> {
   const response = await fetch(path, { cache: "no-store", headers: { "Cache-Control": "no-cache" } });
@@ -293,30 +330,204 @@ function progressAtElapsed(samples: TelemetrySample[], lap: Lap, elapsedSeconds:
   return before.progress + (after.progress - before.progress) * ratio;
 }
 
+function speedAtProgress(telemetry: TelemetrySample[], progress: number) {
+  const afterIndex = telemetry.findIndex((sample) => sample.progress >= progress);
+  if (afterIndex < 0) return null;
+  const after = telemetry[afterIndex];
+  if (after.progress === progress) return after.speed;
+  if (afterIndex === 0) return null;
+  const before = telemetry[afterIndex - 1];
+  const span = after.progress - before.progress;
+  if (span <= 0) return before.speed;
+  const ratio = (progress - before.progress) / span;
+  return before.speed + (after.speed - before.speed) * ratio;
+}
+
 function cornerMetrics(
   telemetry: TelemetrySample[], corner: CornerMarker, previous: CornerMarker | undefined,
   next: CornerMarker | undefined, trackLengthMetres: number,
 ): CornerMetric {
-  const start = Math.max(previous ? (previous.progress + corner.progress) / 2 : 0, corner.progress - 5);
-  const end = Math.min(next ? (corner.progress + next.progress) / 2 : 100, corner.progress + 4);
-  const samples = telemetry.filter((sample) => sample.progress >= start && sample.progress <= end);
-  const braking = samples.find((sample) => sample.brake > 0);
-  const apex = samples.reduce<TelemetrySample | undefined>(
-    (slowest, sample) => (!slowest || sample.speed < slowest.speed ? sample : slowest),
-    undefined,
-  );
+  const previousMidpoint = previous ? (previous.progress + corner.progress) / 2 : 0;
+  const nextMidpoint = next ? (corner.progress + next.progress) / 2 : 100;
+  const speedRadius = trackLengthMetres > 0 ? (100 / trackLengthMetres) * 100 : 0;
+  const brakeRadius = trackLengthMetres > 0 ? (350 / trackLengthMetres) * 100 : 0;
+  const speedStart = Math.max(previousMidpoint, corner.progress - speedRadius);
+  const speedEnd = Math.min(nextMidpoint, corner.progress + speedRadius);
+  const speedSamples = telemetry.filter((sample) => sample.progress >= speedStart && sample.progress <= speedEnd);
+  const startSpeed = speedAtProgress(telemetry, speedStart);
+  const endSpeed = speedAtProgress(telemetry, speedEnd);
+
+  let cornerSpeed: number | null = null;
+  let apexSpeed: number | null = null;
+  let apexProgress = corner.progress;
+  if (speedSamples.length >= 3 && startSpeed !== null && endSpeed !== null && speedEnd > speedStart) {
+    const points = [
+      { progress: speedStart, speed: startSpeed },
+      ...speedSamples
+        .filter((sample) => sample.progress > speedStart && sample.progress < speedEnd)
+        .map((sample) => ({ progress: sample.progress, speed: sample.speed })),
+      { progress: speedEnd, speed: endSpeed },
+    ];
+    const hasTelemetryGap = points.some((point, index) => index > 0
+      && ((point.progress - points[index - 1].progress) / 100) * trackLengthMetres > 80);
+    if (!hasTelemetryGap) {
+      let speedIntegral = 0;
+      for (let index = 1; index < points.length; index += 1) {
+        const distance = Math.max(0, points[index].progress - points[index - 1].progress);
+        speedIntegral += ((points[index - 1].speed + points[index].speed) / 2) * distance;
+      }
+      cornerSpeed = speedIntegral / (speedEnd - speedStart);
+      const apex = points.reduce((slowest, point) => point.speed < slowest.speed ? point : slowest, points[0]);
+      apexSpeed = apex.speed;
+      apexProgress = apex.progress;
+    }
+  }
+
+  const brakeSearchStart = Math.max(previousMidpoint, corner.progress - brakeRadius);
+  let lastBrakeIndex = -1;
+  for (let index = 0; index < telemetry.length; index += 1) {
+    const sample = telemetry[index];
+    if (sample.progress < brakeSearchStart) continue;
+    if (sample.progress > apexProgress) break;
+    if (sample.brake > 0) lastBrakeIndex = index;
+  }
+
+  let brakeOffset: number | null = null;
+  let brakeWindow: CornerMetric["brakeWindow"] = null;
+  if (lastBrakeIndex > 0) {
+    let runStartIndex = lastBrakeIndex;
+    let offGap = 0;
+    for (let index = lastBrakeIndex - 1; index >= 0; index -= 1) {
+      if (telemetry[index].progress < brakeSearchStart) break;
+      if (telemetry[index].brake > 0) {
+        runStartIndex = index;
+        offGap = 0;
+      } else {
+        offGap += 1;
+        if (offGap > 1) break;
+      }
+    }
+    const before = telemetry[runStartIndex - 1];
+    const firstOn = telemetry[runStartIndex];
+    if (before && before.brake <= 0 && before.progress >= brakeSearchStart) {
+      const earliest = ((before.progress - corner.progress) / 100) * trackLengthMetres;
+      const latest = ((firstOn.progress - corner.progress) / 100) * trackLengthMetres;
+      brakeWindow = { earliest, latest };
+      brakeOffset = (earliest + latest) / 2;
+    }
+  }
+
   return {
-    brakeOffset: braking ? ((braking.progress - corner.progress) / 100) * trackLengthMetres : null,
-    minThrottle: samples.length ? Math.min(...samples.map((sample) => sample.throttle)) : 0,
-    apexSpeed: apex?.speed ?? null,
+    apexSpeed,
+    brakeOffset,
+    brakeWindow,
+    cornerSpeed,
+    minThrottle: speedSamples.length ? Math.min(...speedSamples.map((sample) => sample.throttle)) : null,
   };
 }
 
 function offsetLabel(value: number | null) {
-  if (value === null) return "No brake";
+  if (value === null) return "No new brake";
   const metres = Math.abs(Math.round(value));
   if (metres < 2) return "At turn";
   return value < 0 ? `${metres} m before` : `${metres} m after`;
+}
+
+function highestValueIndices(entries: Array<{ index: number; value: number }>, tolerance: number) {
+  if (entries.length < 2) return [];
+  const winningValue = Math.max(...entries.map((entry) => entry.value));
+  return entries
+    .filter((entry) => Math.abs(entry.value - winningValue) <= tolerance)
+    .map((entry) => entry.index);
+}
+
+function brakeContest(metrics: CornerMetric[]) {
+  const entries = metrics
+    .map((metric, index) => ({ index, window: metric.brakeWindow }))
+    .filter((entry): entry is { index: number; window: NonNullable<CornerMetric["brakeWindow"]> } => entry.window !== null);
+  if (entries.length < 2) return { comparable: false, contenders: [] as number[], winner: null as number | null };
+
+  for (const entry of entries) {
+    const latestRival = Math.max(...entries
+      .filter((rival) => rival.index !== entry.index)
+      .map((rival) => rival.window.latest));
+    if (entry.window.earliest > latestRival) {
+      return { comparable: true, contenders: [entry.index], winner: entry.index };
+    }
+  }
+
+  const latestLowerBound = Math.max(...entries.map((entry) => entry.window.earliest));
+  return {
+    comparable: true,
+    contenders: entries.filter((entry) => entry.window.latest >= latestLowerBound).map((entry) => entry.index),
+    winner: null,
+  };
+}
+
+function cornerBattleScores(summaries: CornerSummary[], comparisonCount: number): CornerBattle {
+  const result: CornerBattle = {
+    brakeCorners: 0,
+    brakeTies: 0,
+    brakeWins: Array.from({ length: comparisonCount }, () => 0),
+    speedCorners: 0,
+    speedTies: 0,
+    speedWins: Array.from({ length: comparisonCount }, () => 0),
+  };
+
+  for (const summary of summaries) {
+    const braking = brakeContest(summary.metrics);
+    if (braking.comparable) {
+      result.brakeCorners += 1;
+      if (braking.winner !== null) result.brakeWins[braking.winner] += 1;
+      else result.brakeTies += 1;
+    }
+
+    const speeds = summary.metrics
+      .map((metric, index) => ({ index, value: metric.cornerSpeed }))
+      .filter((entry): entry is { index: number; value: number } => entry.value !== null);
+    const speedWinners = highestValueIndices(speeds, SPEED_TIE_KPH);
+    if (speedWinners.length) {
+      result.speedCorners += 1;
+      if (speedWinners.length === 1) result.speedWins[speedWinners[0]] += 1;
+      else result.speedTies += 1;
+    }
+  }
+
+  return result;
+}
+
+function CornerBattleCard({
+  comparisons, corners, description, title, ties, wins,
+}: {
+  comparisons: Comparison[];
+  corners: number;
+  description: string;
+  title: string;
+  ties: number;
+  wins: number[];
+}) {
+  const best = Math.max(0, ...wins);
+  const leaders = best > 0
+    ? comparisons.filter((_, index) => wins[index] === best).map((item) => item.driver.name_acronym)
+    : [];
+  return (
+    <article className="battle-card">
+      <header className="battle-card-heading">
+        <div><span>{title}</span><small>{description}</small></div>
+        <div><strong>{leaders.length ? leaders.join(" / ") : "No clear leader"}</strong><small>{best > 0 ? `${best} corner win${best === 1 ? "" : "s"}` : "No outright wins"}</small></div>
+      </header>
+      <ol className="battle-ranking">
+        {comparisons.map((item, index) => (
+          <li className={best > 0 && wins[index] === best ? "leader" : ""} style={{ "--driver-color": item.color } as React.CSSProperties} key={item.key}>
+            <span><i /><b>{item.driver.name_acronym}</b>{best > 0 && wins[index] === best ? <em>Leader</em> : null}</span>
+            <strong>{wins[index] ?? 0}<small>wins</small></strong>
+            <span className="battle-progress" aria-hidden="true"><i style={{ width: corners ? `${(wins[index] / corners) * 100}%` : "0%" }} /></span>
+          </li>
+        ))}
+      </ol>
+      <div className="battle-card-footer"><strong>{corners}</strong> comparable turns <span>·</span> <strong>{ties}</strong> too close to call</div>
+    </article>
+  );
 }
 
 function TelemetryChart({
@@ -516,6 +727,8 @@ export function TelemetryComparison() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const initialQuery = useRef<URLSearchParams | null>(null);
+  const selectionMemory = useRef<Selection[]>([]);
+  const forceFastestOnNextSession = useRef(false);
 
   const selectedSession = sessions.find((session) => String(session.session_key) === sessionKey);
   const comparisons = useMemo<Comparison[]>(() => selections.flatMap((selection, index) => {
@@ -540,6 +753,10 @@ export function TelemetryComparison() {
   }, []);
 
   useEffect(() => {
+    if (selections.length) selectionMemory.current = selections;
+  }, [selections]);
+
+  useEffect(() => {
     let cancelled = false;
     const loadSessions = async () => {
       setLoading(true); setError(""); setSessions([]); setSessionKey("");
@@ -549,7 +766,7 @@ export function TelemetryComparison() {
         const response = await getData<Session[]>(`/api/f1-archive/sessions?year=${season}`);
         if (cancelled) return;
         setSessions(response.data);
-        const requested = initialQuery.current?.get("session");
+        const requested = forceFastestOnNextSession.current ? null : initialQuery.current?.get("session");
         const next = response.data.find((session) => String(session.session_key) === requested) ?? response.data[0];
         setSessionKey(next ? String(next.session_key) : "");
       } catch (cause) {
@@ -579,8 +796,10 @@ export function TelemetryComparison() {
         setDrivers(availableDrivers); setLaps(validLaps);
 
         const restored: Selection[] = [];
+        const shouldRestoreQuery = !forceFastestOnNextSession.current
+          && initialQuery.current?.get("session") === String(selectedSession.session_key);
         const encoded = initialQuery.current?.get("drivers");
-        if (encoded) {
+        if (encoded && shouldRestoreQuery) {
           for (const token of encoded.split(",").slice(0, MAX_DRIVERS)) {
             const [number, choice] = token.split(":");
             if (!availableDrivers.some((driver) => String(driver.driver_number) === number)) continue;
@@ -593,7 +812,7 @@ export function TelemetryComparison() {
             });
           }
         }
-        if (!restored.length && initialQuery.current?.get("session") === String(selectedSession.session_key)) {
+        if (!restored.length && shouldRestoreQuery) {
           for (const side of ["A", "B"]) {
             const number = initialQuery.current?.get(`driver${side}`) ?? "";
             const lapNumber = initialQuery.current?.get(`lap${side}`) ?? "";
@@ -602,10 +821,14 @@ export function TelemetryComparison() {
             }
           }
         }
-        const defaults = availableDrivers.slice(0, 2).map((driver) => ({
-          driverNumber: String(driver.driver_number), lapMode: "fastest" as const, lapNumber: "",
-        }));
-        setSelections(restored.length >= 2 ? restored : defaults);
+        const nextSelections = forceFastestOnNextSession.current
+          ? fastestSelectionsForDrivers(availableDrivers, selectionMemory.current)
+          : restored.length >= 2
+            ? restored
+            : fastestSelectionsForDrivers(availableDrivers);
+        selectionMemory.current = nextSelections;
+        forceFastestOnNextSession.current = false;
+        setSelections(nextSelections);
 
         let circuitResponse: Envelope<CircuitData> | null = null;
         let resolvedCircuitYear: number | null = null;
@@ -685,6 +908,10 @@ export function TelemetryComparison() {
       telemetry[item.key] ?? [], corner, corners[index - 1], corners[index + 1], trackLength / 10,
     )),
   })) : [], [telemetryReady, corners, comparisons, telemetry, trackLength]);
+  const cornerBattle = useMemo(
+    () => cornerBattleScores(summaries, comparisons.length),
+    [summaries, comparisons.length],
+  );
   const lapDistanceKm = useMemo(() => {
     if (circuit?.circuitLengthKm && circuit.circuitLengthKm > 0) return circuit.circuitLengthKm;
     if (trackLengthMetres > 0) return trackLengthMetres / 1_000;
@@ -735,6 +962,23 @@ export function TelemetryComparison() {
     const next = drivers.find((driver) => !selections.some((item) => item.driverNumber === String(driver.driver_number)));
     if (next) setSelections((current) => [...current, { driverNumber: String(next.driver_number), lapMode: "fastest", lapNumber: "" }]);
   };
+  const resetToFastestForSessionChange = () => {
+    const remembered = selections.length ? selections : selectionMemory.current;
+    const fastest = remembered.map((selection) => ({ ...selection, lapMode: "fastest" as const, lapNumber: "" }));
+    selectionMemory.current = fastest;
+    forceFastestOnNextSession.current = true;
+    setSelections(fastest);
+  };
+  const changeSeason = (nextSeason: string) => {
+    if (nextSeason === season) return;
+    resetToFastestForSessionChange();
+    setSeason(nextSeason);
+  };
+  const changeSession = (nextSessionKey: string) => {
+    if (nextSessionKey === sessionKey) return;
+    resetToFastestForSessionChange();
+    setSessionKey(nextSessionKey);
+  };
 
   return (
     <main className="dashboard-shell">
@@ -753,8 +997,8 @@ export function TelemetryComparison() {
       </section>
 
       <section className="session-bar" aria-label="Session selection">
-        <Picker label="Season" value={season} options={AVAILABLE_SEASONS.map((year) => ({ value: year, label: `${year} season` }))} onChange={setSeason} />
-        <Picker label="Completed session" value={sessionKey} options={sessions.map((session) => ({ value: String(session.session_key), label: formatSession(session) }))} onChange={setSessionKey} disabled={!sessions.length} />
+        <Picker label="Season" value={season} options={AVAILABLE_SEASONS.map((year) => ({ value: year, label: `${year} season` }))} onChange={changeSeason} />
+        <Picker label="Completed session" value={sessionKey} options={sessions.map((session) => ({ value: String(session.session_key), label: formatSession(session) }))} onChange={changeSession} disabled={!sessions.length} />
         <div className="session-detail"><span>{selectedSession?.country_name ?? "Select a session"}</span><strong>{selectedSession?.circuit_short_name ?? "Circuit"}</strong><small>{selectedSession?.session_name ?? "—"}</small></div>
       </section>
 
@@ -840,16 +1084,65 @@ export function TelemetryComparison() {
         <div className="chart-footnote"><Gauge size={14} /><span>{chartMetric === "speed" ? "Speed samples use the Formula 1 broadcast channel and official car-position coordinates." : "Throttle and brake samples are projected from official car-position coordinates; brake is an on/off broadcast channel."} Lap boundaries use each car&apos;s physical start/finish crossing, not delayed timing-message delivery. The kilometre axis uses the published circuit length; turn markers use {circuitYear ?? "the latest available"} circuit geometry. Sector times come from official timing, with boundaries derived from the selected laps&apos; telemetry positions.</span></div>
       </section>
 
+      <section className="corner-scorecard" aria-label="Corner contest summary">
+        <div className="panel-heading">
+          <div><p className="eyebrow">Corner contest</p><h2>Who wins the lap&apos;s turns</h2></div>
+          <p className="corner-note">Outright wins across the selected drivers and laps.</p>
+        </div>
+        {summaries.length ? <>
+          <div className="battle-grid">
+            <CornerBattleCard
+              comparisons={comparisons}
+              corners={cornerBattle.brakeCorners}
+              description="Latest clearly separated brake onset"
+              title="Latest braking"
+              ties={cornerBattle.brakeTies}
+              wins={cornerBattle.brakeWins}
+            />
+            <CornerBattleCard
+              comparisons={comparisons}
+              corners={cornerBattle.speedCorners}
+              description="Highest distance-weighted corner speed"
+              title="Corner speed"
+              ties={cornerBattle.speedTies}
+              wins={cornerBattle.speedWins}
+            />
+          </div>
+          <p className="battle-definition">Braking wins count only when the broadcast sampling intervals do not overlap. Corner speed is the distance-weighted average inside the same physical turn window for every driver. Near-equal results are shown as too close to call.</p>
+        </> : <div className="message-card"><AlertCircle /><div><strong>Corner contest unavailable</strong><p>Telemetry from at least two selected laps is required.</p></div></div>}
+      </section>
+
       <section className="corner-panel">
-        <div className="panel-heading"><div><p className="eyebrow">Turn-by-turn insight</p><h2>Where each driver commits</h2></div><p className="corner-note">Brake onset is measured relative to the published turn marker.</p></div>
-        {summaries.length ? <div className="corner-table">
-          <div className="corner-row corner-table-head" style={{ "--comparison-count": comparisons.length } as React.CSSProperties}><span>Turn</span>{comparisons.map((item) => <span key={item.key} style={{ color: item.color }}>{item.driver.name_acronym}</span>)}<span>Insight</span></div>
+        <div className="panel-heading"><div><p className="eyebrow">Turn-by-turn insight</p><h2>Where each driver commits</h2></div><p className="corner-note">Scroll the table to inspect each turn. Brake onset is measured relative to its turn marker.</p></div>
+        {summaries.length ? <div className="corner-table" role="region" aria-label="Scrollable turn-by-turn driver comparison" tabIndex={0}>
+          <div className="corner-row corner-table-head" style={{ "--comparison-count": comparisons.length } as React.CSSProperties}><span>Turn</span>{comparisons.map((item) => <span key={item.key} style={{ color: item.color }}>{item.driver.name_acronym}</span>)}<span>Turn winners</span></div>
           {summaries.map((summary) => {
-            const braking = summary.metrics.map((metric, index) => ({ index, value: metric.brakeOffset })).filter((item): item is { index: number; value: number } => item.value !== null);
-            const earliest = braking.reduce<{ index: number; value: number } | undefined>((current, item) => !current || item.value < current.value ? item : current, undefined);
-            const latest = braking.reduce<{ index: number; value: number } | undefined>((current, item) => !current || item.value > current.value ? item : current, undefined);
-            const spread = earliest && latest ? Math.round(latest.value - earliest.value) : null;
-            return <div className="corner-row" style={{ "--comparison-count": comparisons.length } as React.CSSProperties} key={summary.number}><strong>T{summary.number}</strong>{summary.metrics.map((metric, index) => <div className="corner-metric" key={comparisons[index]?.key ?? index}><b style={{ color: comparisons[index]?.color }}>{offsetLabel(metric.brakeOffset)}</b><small>{metric.minThrottle}% throttle · {metric.apexSpeed ?? "—"} km/h</small></div>)}<span className="corner-insight">{earliest ? `${comparisons[earliest.index]?.driver.name_acronym} earliest${spread ? ` · ${spread} m spread` : ""}` : "No shared brake trace"}</span></div>;
+            const braking = brakeContest(summary.metrics);
+            const speeds = summary.metrics
+              .map((metric, index) => ({ index, value: metric.cornerSpeed }))
+              .filter((entry): entry is { index: number; value: number } => entry.value !== null);
+            const speedWinners = highestValueIndices(speeds, SPEED_TIE_KPH);
+            const bestSpeed = speeds.length ? Math.max(...speeds.map((entry) => entry.value)) : null;
+            const names = (indices: number[]) => indices.map((index) => comparisons[index]?.driver.name_acronym).filter(Boolean).join(" / ");
+            const brakeResult = !braking.comparable
+              ? "Not comparable"
+              : braking.winner !== null
+                ? names([braking.winner])
+                : `Too close · ${names(braking.contenders)}`;
+            const speedResult = speedWinners.length === 1
+              ? `${names(speedWinners)} · ${bestSpeed?.toFixed(1)} kph`
+              : speedWinners.length > 1
+                ? `Too close · ${names(speedWinners)}`
+                : "Not comparable";
+            return <div className="corner-row" style={{ "--comparison-count": comparisons.length } as React.CSSProperties} key={summary.number}>
+              <strong>T{summary.number}</strong>
+              {summary.metrics.map((metric, index) => <div className="corner-metric" key={comparisons[index]?.key ?? index}>
+                <b style={{ color: comparisons[index]?.color }}>{offsetLabel(metric.brakeOffset)}</b>
+                <small>{metric.cornerSpeed === null ? "—" : metric.cornerSpeed.toFixed(1)} avg · {metric.apexSpeed === null ? "—" : Math.round(metric.apexSpeed)} min kph</small>
+                <small>{metric.minThrottle === null ? "—" : `${metric.minThrottle}%`} minimum throttle</small>
+              </div>)}
+              <div className="corner-insight"><span><small>Latest brake</small><b>{brakeResult}</b></span><span><small>Corner speed</small><b>{speedResult}</b></span></div>
+            </div>;
           })}
         </div> : <div className="message-card"><AlertCircle /><div><strong>Corner markers unavailable</strong><p>The full-lap telemetry overlay remains available.</p></div></div>}
       </section>
