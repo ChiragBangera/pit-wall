@@ -24,10 +24,11 @@ export const OPENF1_RESOURCES = new Set([
 const OPENF1_BASE_URL = process.env.OPENF1_BASE_URL ?? "https://api.openf1.org/v1";
 const OPENF1_TOKEN_URL = process.env.OPENF1_TOKEN_URL ?? "https://api.openf1.org/token";
 const JOLPICA_BASE_URL = process.env.JOLPICA_BASE_URL ?? "https://api.jolpi.ca/ergast/f1";
+const F1API_BASE_URL = process.env.F1API_BASE_URL ?? "https://f1api.dev/api";
 const MULTIVIEWER_BASE_URL =
   process.env.MULTIVIEWER_BASE_URL ?? "https://api.multiviewer.app/api/v1";
 
-type DataSource = "openf1" | "jolpica" | "multiviewer" | "f1-archive";
+type DataSource = "openf1" | "jolpica" | "multiviewer" | "f1-archive" | "f1api";
 
 type OpenF1Token = {
   value: string;
@@ -151,15 +152,41 @@ export function fetchJolpica(path: string[], searchParams: URLSearchParams) {
   );
 }
 
-export function fetchCircuit(circuitKey: string, year: string) {
+function comparableCircuitName(value: string) {
+  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+}
+
+export async function fetchCircuit(circuitKey: string, year: string) {
   if (!/^\d+$/.test(circuitKey) || !/^20\d{2}$/.test(year)) {
     throw new UpstreamError("Invalid circuit request", 400, "multiviewer");
   }
 
-  return fetchJson(
+  const circuit = await fetchJson(
     "multiviewer",
     createUpstreamUrl(MULTIVIEWER_BASE_URL, `circuits/${circuitKey}/${year}`, new URLSearchParams()),
-  );
+  ) as { circuitName?: string; location?: string; [key: string]: unknown };
+
+  try {
+    const catalogue = await fetchJson(
+      "f1api",
+      createUpstreamUrl(F1API_BASE_URL, "circuits", new URLSearchParams()),
+    ) as { circuits?: Array<{ circuitLength?: number; circuitName?: string; city?: string }> };
+    const circuitName = comparableCircuitName(circuit.circuitName ?? "");
+    const location = comparableCircuitName(circuit.location ?? "");
+    const match = catalogue.circuits?.find((candidate) => {
+      const candidateName = comparableCircuitName(candidate.circuitName ?? "");
+      const candidateCity = comparableCircuitName(candidate.city ?? "");
+      return Boolean(
+        (circuitName && candidateName && (candidateName.includes(circuitName) || circuitName.includes(candidateName)))
+        || (location && candidateCity && location === candidateCity),
+      );
+    });
+    if (match?.circuitLength && match.circuitLength > 0) {
+      return { ...circuit, circuitLengthKm: match.circuitLength / 1_000 };
+    }
+  } catch { /* Fall back to the measured circuit geometry. */ }
+
+  return circuit;
 }
 
 export function gatewayResponse(data: unknown, source: DataSource) {

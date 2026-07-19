@@ -23,6 +23,8 @@ All visible drivers are resampled onto a shared 0.1% distance grid so a hover
 tooltip reports every comparison series at the same point on the lap.
 Official S1, S2, and S3 timing splits are shown for each selected lap with
 best-sector deltas, and the S1/S2 and S2/S3 boundaries are marked on the chart.
+The chart presents published circuit distance in kilometres, with measured
+circuit geometry as a fallback when published length metadata is unavailable.
 
 ## Data sources
 
@@ -33,6 +35,7 @@ best-sector deltas, and the S1/S2 and S2/S3 boundaries are marked on the chart.
   radio when available.
 - Jolpica F1 for schedules, results, standings, and long-term historical data.
 - MultiViewer circuit metadata for dynamic turn markers.
+- F1 API circuit metadata for published lap lengths.
 
 All upstream requests run server-side with caching disabled. The project does
 not use a database, filesystem persistence, cookies, `localStorage`, or

@@ -29,6 +29,7 @@ test("server-renders the telemetry comparison view", async () => {
   assert.match(html, /Full-lap chart metric/);
   assert.match(html, /Selected-lap sectors/);
   assert.match(html, /Official timing splits/);
+  assert.match(html, /kilometre axis uses the published circuit length/);
   assert.match(html, /No stored data/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/);
 });
