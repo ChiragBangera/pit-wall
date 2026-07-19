@@ -27,8 +27,12 @@ tooltip reports every comparison series at the same point on the lap.
 Official S1, S2, and S3 timing splits are shown for each selected lap with
 best-sector deltas, and the S1/S2 and S2/S3 boundaries are marked on the chart.
 The corner contest counts outright latest-braking and distance-weighted
-corner-speed wins across the selected drivers, separates ties, and keeps the
-detailed turn table in a keyboard-accessible scroll region.
+corner-speed wins across the selected drivers. Every numbered turn reconciles
+to an outright win, a near-equal tie, or a neutral no-verdict outcome, while the
+detailed four-driver table remains visible in a keyboard-accessible scroll
+region. A reusable circuit map colors equal-distance track segments by the
+driver carrying more speed at that physical position. Driver accents use the
+official team colors, with dashed traces distinguishing selected teammates.
 The chart presents published circuit distance in kilometres, with measured
 circuit geometry as a fallback when published length metadata is unavailable.
 

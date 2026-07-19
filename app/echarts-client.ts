@@ -1,5 +1,5 @@
 import * as echarts from "echarts/core";
-import { LineChart } from "echarts/charts";
+import { LineChart, ScatterChart } from "echarts/charts";
 import {
   DataZoomInsideComponent,
   GridComponent,
@@ -11,6 +11,7 @@ import { CanvasRenderer } from "echarts/renderers";
 
 echarts.use([
   LineChart,
+  ScatterChart,
   DataZoomInsideComponent,
   GridComponent,
   LegendComponent,
