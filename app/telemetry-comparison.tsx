@@ -28,8 +28,8 @@ type Lap = {
   tyre_compound: string | null;
 };
 type CarData = {
-  brake: number; date: string; driver_number: number; n_gear: number;
-  rpm: number; speed: number; throttle: number;
+  brake: number; date: string; driver_number: number; lap_elapsed: number; n_gear: number;
+  rpm: number; speed: number; throttle: number; x: number | null; y: number | null;
 };
 type HistoricalSessionData = { drivers: Driver[]; laps: Lap[] };
 type CircuitCorner = { length: number; number: number };
@@ -121,31 +121,91 @@ function fastestDriverLap(laps: Lap[], number: string) {
   );
 }
 
-function calculateTrackLength(circuit: CircuitData | null) {
-  if (!circuit || circuit.x.length !== circuit.y.length) return 0;
-  let length = 0;
+function circuitGeometry(circuit: CircuitData | null) {
+  if (!circuit || circuit.x.length < 2 || circuit.x.length !== circuit.y.length) return null;
+  const cumulative = [0];
   for (let index = 1; index < circuit.x.length; index += 1) {
-    length += Math.hypot(circuit.x[index] - circuit.x[index - 1], circuit.y[index] - circuit.y[index - 1]);
+    cumulative.push(cumulative[index - 1] + Math.hypot(
+      circuit.x[index] - circuit.x[index - 1],
+      circuit.y[index] - circuit.y[index - 1],
+    ));
   }
+  let length = cumulative.at(-1) ?? 0;
   if (circuit.x.length > 2) {
     length += Math.hypot(
       circuit.x[0] - circuit.x[circuit.x.length - 1],
       circuit.y[0] - circuit.y[circuit.y.length - 1],
     );
   }
-  return length;
+  if (!Number.isFinite(length) || length <= 0) return null;
+  return { cumulative, length };
 }
 
-function normalizeTelemetry(data: CarData[], lap: Lap): TelemetrySample[] {
-  const start = new Date(lap.date_start).getTime();
-  const duration = lap.lap_duration * 1000;
-  const samples = data
-    .filter((sample) => {
-      const time = new Date(sample.date).getTime();
-      return time >= start && time <= start + duration;
-    })
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+function calculateTrackLength(circuit: CircuitData | null) {
+  return circuitGeometry(circuit)?.length ?? 0;
+}
+
+function projectCircuitPosition(
+  circuit: CircuitData,
+  geometry: NonNullable<ReturnType<typeof circuitGeometry>>,
+  x: number,
+  y: number,
+) {
+  let nearestProgress = 0;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  for (let index = 0; index < circuit.x.length; index += 1) {
+    const nextIndex = (index + 1) % circuit.x.length;
+    const dx = circuit.x[nextIndex] - circuit.x[index];
+    const dy = circuit.y[nextIndex] - circuit.y[index];
+    const segmentLengthSquared = dx ** 2 + dy ** 2;
+    const ratio = segmentLengthSquared > 0
+      ? Math.min(1, Math.max(0, (
+        (x - circuit.x[index]) * dx + (y - circuit.y[index]) * dy
+      ) / segmentLengthSquared))
+      : 0;
+    const projectedX = circuit.x[index] + dx * ratio;
+    const projectedY = circuit.y[index] + dy * ratio;
+    const distance = (projectedX - x) ** 2 + (projectedY - y) ** 2;
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestProgress = (
+        geometry.cumulative[index] + Math.sqrt(segmentLengthSquared) * ratio
+      ) / geometry.length * 100;
+    }
+  }
+  return nearestProgress;
+}
+
+function normalizeTelemetry(data: CarData[], lap: Lap, circuit: CircuitData | null): TelemetrySample[] {
+  const samples = [...data].sort((a, b) => a.lap_elapsed - b.lap_elapsed);
   if (!samples.length) return [];
+
+  const geometry = circuitGeometry(circuit);
+  const projected = geometry && circuit ? samples.map((sample) => {
+    if (sample.x === null || sample.y === null) return null;
+    return projectCircuitPosition(circuit, geometry, sample.x, sample.y);
+  }) : [];
+  const positionedCount = projected.filter((progress) => progress !== null).length;
+
+  if (geometry && positionedCount >= samples.length * 0.9) {
+    // Position samples and corner markers share this circuit coordinate system,
+    // so no speed-integration drift or elapsed-time stretching is introduced.
+    let previousRaw = projected.find((progress): progress is number => progress !== null) ?? 0;
+    let previousProgress = Math.min(100, previousRaw);
+    let wrapped = false;
+    return samples.map((sample, index) => {
+      const raw = projected[index] ?? previousRaw;
+      if (previousRaw > 90 && raw < 10) wrapped = true;
+      const progress = Math.min(100, Math.max(previousProgress, wrapped ? 100 : raw));
+      previousRaw = raw;
+      previousProgress = progress;
+      return {
+        ...sample,
+        distance: (progress / 100) * geometry.length / 10,
+        progress,
+      };
+    });
+  }
 
   const distances = [0];
   for (let index = 1; index < samples.length; index += 1) {
@@ -161,7 +221,7 @@ function normalizeTelemetry(data: CarData[], lap: Lap): TelemetrySample[] {
     distance: distances[index],
     progress: totalDistance > 0
       ? (distances[index] / totalDistance) * 100
-      : ((new Date(sample.date).getTime() - start) / duration) * 100,
+      : (sample.lap_elapsed / lap.lap_duration) * 100,
   }));
 }
 
@@ -223,14 +283,13 @@ function alignTelemetryChannel(
 
 function progressAtElapsed(samples: TelemetrySample[], lap: Lap, elapsedSeconds: number) {
   if (samples.length < 2 || elapsedSeconds <= 0 || elapsedSeconds >= lap.lap_duration) return null;
-  const target = new Date(lap.date_start).getTime() + elapsedSeconds * 1_000;
-  const afterIndex = samples.findIndex((sample) => new Date(sample.date).getTime() >= target);
+  const afterIndex = samples.findIndex((sample) => sample.lap_elapsed >= elapsedSeconds);
   if (afterIndex <= 0) return afterIndex === 0 ? samples[0].progress : null;
   const before = samples[afterIndex - 1];
   const after = samples[afterIndex];
-  const beforeTime = new Date(before.date).getTime();
-  const afterTime = new Date(after.date).getTime();
-  const ratio = afterTime > beforeTime ? (target - beforeTime) / (afterTime - beforeTime) : 0;
+  const ratio = after.lap_elapsed > before.lap_elapsed
+    ? (elapsedSeconds - before.lap_elapsed) / (after.lap_elapsed - before.lap_elapsed)
+    : 0;
   return before.progress + (after.progress - before.progress) * ratio;
 }
 
@@ -451,6 +510,7 @@ export function TelemetryComparison() {
   const [telemetry, setTelemetry] = useState<Record<string, TelemetrySample[]>>({});
   const [circuit, setCircuit] = useState<CircuitData | null>(null);
   const [circuitYear, setCircuitYear] = useState<number | null>(null);
+  const [circuitResolved, setCircuitResolved] = useState(false);
   const [fetchedAt, setFetchedAt] = useState("");
   const [chartMetric, setChartMetric] = useState<ChartMetric>("inputs");
   const [loading, setLoading] = useState(true);
@@ -484,6 +544,7 @@ export function TelemetryComparison() {
     const loadSessions = async () => {
       setLoading(true); setError(""); setSessions([]); setSessionKey("");
       setDrivers([]); setLaps([]); setSelections([]); setTelemetry({});
+      setCircuit(null); setCircuitYear(null); setCircuitResolved(false);
       try {
         const response = await getData<Session[]>(`/api/f1-archive/sessions?year=${season}`);
         if (cancelled) return;
@@ -506,6 +567,8 @@ export function TelemetryComparison() {
     let cancelled = false;
     const loadSession = async () => {
       setLoading(true); setError(""); setTelemetry({});
+      setDrivers([]); setLaps([]); setSelections([]);
+      setCircuit(null); setCircuitYear(null); setCircuitResolved(false);
       try {
         const response = await getData<HistoricalSessionData>(
           `/api/f1-archive/session?year=${season}&session_key=${selectedSession.session_key}`,
@@ -545,15 +608,23 @@ export function TelemetryComparison() {
         setSelections(restored.length >= 2 ? restored : defaults);
 
         let circuitResponse: Envelope<CircuitData> | null = null;
+        let resolvedCircuitYear: number | null = null;
         for (let year = selectedSession.year; year >= selectedSession.year - 2 && !circuitResponse; year -= 1) {
           try {
             circuitResponse = await getData<CircuitData>(`/api/circuits/${selectedSession.circuit_key}/${year}`);
-            setCircuitYear(year);
+            resolvedCircuitYear = year;
           } catch { /* Try the previous layout. */ }
         }
-        if (!cancelled) setCircuit(circuitResponse?.data ?? null);
+        if (!cancelled) {
+          setCircuit(circuitResponse?.data ?? null);
+          setCircuitYear(resolvedCircuitYear);
+          setCircuitResolved(true);
+        }
       } catch (cause) {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not load session data");
+        if (!cancelled) {
+          setCircuitResolved(true);
+          setError(cause instanceof Error ? cause.message : "Could not load session data");
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -563,7 +634,7 @@ export function TelemetryComparison() {
   }, [selectedSession, season]);
 
   useEffect(() => {
-    if (comparisons.length < 2) return;
+    if (comparisons.length < 2 || !circuitResolved) return;
     let cancelled = false;
     const loadTelemetry = async () => {
       setLoading(true); setError("");
@@ -574,7 +645,7 @@ export function TelemetryComparison() {
             driver_number: String(item.driver.driver_number), lap_number: String(item.lap.lap_number),
           });
           const response = await getData<CarData[]>(`/api/f1-archive/telemetry?${params}`);
-          return [item.key, normalizeTelemetry(response.data, item.lap), response.fetchedAt] as const;
+          return [item.key, normalizeTelemetry(response.data, item.lap, circuit), response.fetchedAt] as const;
         }));
         if (cancelled) return;
         setTelemetry(Object.fromEntries(results.map(([key, samples]) => [key, samples])));
@@ -590,7 +661,7 @@ export function TelemetryComparison() {
     };
     void loadTelemetry();
     return () => { cancelled = true; };
-  }, [comparisons, season, sessionKey]);
+  }, [comparisons, season, sessionKey, circuit, circuitResolved]);
 
   useEffect(() => {
     if (!season || !sessionKey || selections.length < 2) return;
@@ -766,7 +837,7 @@ export function TelemetryComparison() {
             </article>;
           })}
         </div>
-        <div className="chart-footnote"><Gauge size={14} /><span>{chartMetric === "speed" ? "Speed traces use the Formula 1 broadcast channel and are aligned by reconstructed lap distance." : "Throttle traces are distance-aligned; brake is an on/off broadcast channel."} The kilometre axis uses the published circuit length; turn markers use {circuitYear ?? "the latest available"} circuit geometry. Sector times come from official timing, with boundaries averaged from the selected laps&apos; telemetry positions.</span></div>
+        <div className="chart-footnote"><Gauge size={14} /><span>{chartMetric === "speed" ? "Speed samples use the Formula 1 broadcast channel and official car-position coordinates." : "Throttle and brake samples are projected from official car-position coordinates; brake is an on/off broadcast channel."} Lap boundaries use each car&apos;s physical start/finish crossing, not delayed timing-message delivery. The kilometre axis uses the published circuit length; turn markers use {circuitYear ?? "the latest available"} circuit geometry. Sector times come from official timing, with boundaries derived from the selected laps&apos; telemetry positions.</span></div>
       </section>
 
       <section className="corner-panel">

@@ -1,5 +1,5 @@
 import { inflateSync, strFromU8 } from "fflate";
-import { UpstreamError } from "./f1-gateway";
+import { fetchCircuit, UpstreamError } from "./f1-gateway";
 
 const ARCHIVE_BASE_URL =
   process.env.F1_ARCHIVE_BASE_URL ?? "https://livetiming.formula1.com/static";
@@ -79,10 +79,13 @@ export type HistoricalCarData = {
   brake: number;
   date: string;
   driver_number: number;
+  lap_elapsed: number;
   n_gear: number;
   rpm: number;
   speed: number;
   throttle: number;
+  x: number | null;
+  y: number | null;
 };
 
 function archiveUrl(path: string) {
@@ -433,13 +436,168 @@ function decodeBase64(value: string) {
   return bytes;
 }
 
+type PositionSample = {
+  progress: number;
+  time: number;
+  x: number;
+  y: number;
+};
+
+function circuitProgressGeometry(circuit: unknown) {
+  const value = circuit as { x?: unknown; y?: unknown };
+  if (!Array.isArray(value.x) || !Array.isArray(value.y) || value.x.length < 2 || value.x.length !== value.y.length) {
+    return null;
+  }
+  const points = value.x.map((x, index) => ({ x: Number(x), y: Number(value.y?.[index]) }));
+  if (points.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return null;
+  const cumulative = [0];
+  for (let index = 1; index < points.length; index += 1) {
+    cumulative.push(cumulative[index - 1] + Math.hypot(
+      points[index].x - points[index - 1].x,
+      points[index].y - points[index - 1].y,
+    ));
+  }
+  const length = cumulative.at(-1)! + Math.hypot(
+    points[0].x - points.at(-1)!.x,
+    points[0].y - points.at(-1)!.y,
+  );
+  if (!Number.isFinite(length) || length <= 0) return null;
+  return { cumulative, length, points };
+}
+
+function projectCircuitProgress(
+  x: number,
+  y: number,
+  geometry: NonNullable<ReturnType<typeof circuitProgressGeometry>>,
+) {
+  let nearestProgress = 0;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  for (let index = 0; index < geometry.points.length; index += 1) {
+    const nextIndex = (index + 1) % geometry.points.length;
+    const start = geometry.points[index];
+    const end = geometry.points[nextIndex];
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const segmentLengthSquared = dx ** 2 + dy ** 2;
+    const ratio = segmentLengthSquared > 0
+      ? Math.min(1, Math.max(0, ((x - start.x) * dx + (y - start.y) * dy) / segmentLengthSquared))
+      : 0;
+    const projectedX = start.x + dx * ratio;
+    const projectedY = start.y + dy * ratio;
+    const distance = (projectedX - x) ** 2 + (projectedY - y) ** 2;
+    if (distance < nearestDistance) {
+      const segmentStart = geometry.cumulative[index];
+      nearestDistance = distance;
+      nearestProgress = (segmentStart + Math.sqrt(segmentLengthSquared) * ratio) / geometry.length;
+    }
+  }
+  return nearestProgress;
+}
+
+function parsePositionSamples(
+  text: string,
+  driverNumber: number,
+  rangeStart: number,
+  rangeEnd: number,
+  circuit: unknown,
+) {
+  const geometry = circuitProgressGeometry(circuit);
+  if (!geometry) return [];
+  const samples: PositionSample[] = [];
+
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    if (line.length <= 12) continue;
+    let payload: string;
+    try {
+      payload = JSON.parse(line.slice(12));
+    } catch {
+      continue;
+    }
+    let frame: {
+      Position?: Array<{
+        Timestamp?: string;
+        Entries?: Record<string, { X?: number; Y?: number }>;
+      }>;
+    };
+    try {
+      frame = JSON.parse(strFromU8(inflateSync(decodeBase64(payload))));
+    } catch {
+      continue;
+    }
+
+    for (const update of frame.Position ?? []) {
+      const time = update.Timestamp ? new Date(update.Timestamp).getTime() : Number.NaN;
+      if (!Number.isFinite(time) || time < rangeStart || time > rangeEnd) continue;
+      const entry = update.Entries?.[String(driverNumber)];
+      const x = Number(entry?.X);
+      const y = Number(entry?.Y);
+      if (!entry || !Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) continue;
+
+      samples.push({
+        progress: projectCircuitProgress(x, y, geometry),
+        time,
+        x,
+        y,
+      });
+    }
+  }
+
+  return samples.sort((a, b) => a.time - b.time);
+}
+
+function positionAlignedLapStart(roughStart: number, positions: PositionSample[]) {
+  const crossings: number[] = [];
+  for (let index = 1; index < positions.length; index += 1) {
+    const before = positions[index - 1];
+    const after = positions[index];
+    if (before.progress <= 0.9 || after.progress >= 0.1) continue;
+    const span = after.progress + 1 - before.progress;
+    const ratio = span > 0 ? (1 - before.progress) / span : 1;
+    crossings.push(before.time + (after.time - before.time) * ratio);
+  }
+  const closest = crossings.reduce<number | undefined>(
+    (current, crossing) => current === undefined || Math.abs(crossing - roughStart) < Math.abs(current - roughStart)
+      ? crossing
+      : current,
+    undefined,
+  );
+  return closest !== undefined && Math.abs(closest - roughStart) <= 8_000 ? closest : roughStart;
+}
+
+function positionAtTime(positions: PositionSample[], time: number): Pick<PositionSample, "x" | "y"> | null {
+  let low = 0;
+  let high = positions.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (positions[middle].time < time) low = middle + 1;
+    else high = middle;
+  }
+  const before = positions[low - 1];
+  const after = positions[low];
+  if (before && after && time >= before.time && time <= after.time && after.time - before.time <= 1_000) {
+    const ratio = after.time > before.time ? (time - before.time) / (after.time - before.time) : 0;
+    return {
+      x: before.x + (after.x - before.x) * ratio,
+      y: before.y + (after.y - before.y) * ratio,
+    };
+  }
+  const closest = [before, after].filter(Boolean).reduce<PositionSample | undefined>(
+    (current, sample) => !current || Math.abs(sample.time - time) < Math.abs(current.time - time) ? sample : current,
+    undefined,
+  );
+  return closest && Math.abs(closest.time - time) <= 750
+    ? { x: closest.x, y: closest.y }
+    : null;
+}
+
 export async function fetchHistoricalTelemetry(
   year: number,
   sessionKey: number,
   driverNumber: number,
   lapNumber: number,
 ) {
-  const { session } = await resolveSession(year, sessionKey);
+  const { meeting, session } = await resolveSession(year, sessionKey);
   const path = session.Path as string;
   const [timingStream, heartbeat] = await Promise.all([
     fetchArchiveText(`${path}TimingData.jsonStream`),
@@ -454,9 +612,26 @@ export async function fetchHistoricalTelemetry(
     throw new UpstreamError("Selected lap was not found in the Formula 1 archive", 404, "f1-archive");
   }
 
-  const lapStart = new Date(lap.date_start).getTime();
+  const roughStart = new Date(lap.date_start).getTime();
+  const roughEnd = roughStart + lap.lap_duration * 1_000;
+  const [stream, positionStream, circuit] = await Promise.all([
+    fetchArchiveText(`${path}CarData.z.jsonStream`),
+    fetchArchiveText(`${path}Position.z.jsonStream`).catch(() => ""),
+    fetchCircuit(String(meeting.Circuit.Key), String(year)).catch(() => null),
+  ]);
+  const positions = parsePositionSamples(
+    positionStream,
+    driverNumber,
+    roughStart - 8_000,
+    roughEnd + 8_000,
+    circuit,
+  );
+  // TimingData timestamps represent message delivery, which can trail the car
+  // by several seconds. Use them only to locate the nearest physical line crossing.
+  const lapStart = !lap.is_pit_in_lap && !lap.is_pit_out_lap
+    ? positionAlignedLapStart(roughStart, positions)
+    : roughStart;
   const lapEnd = lapStart + lap.lap_duration * 1_000;
-  const stream = await fetchArchiveText(`${path}CarData.z.jsonStream`);
   const samples: HistoricalCarData[] = [];
 
   for (const rawLine of stream.split("\n")) {
@@ -486,14 +661,18 @@ export async function fetchHistoricalTelemetry(
       if (time < lapStart || time > lapEnd) continue;
       const channels = entry.Cars?.[String(driverNumber)]?.Channels;
       if (!channels) continue;
+      const position = positionAtTime(positions, time);
       samples.push({
         brake: Number(channels["5"] ?? 0),
         date: entry.Utc,
         driver_number: driverNumber,
+        lap_elapsed: (time - lapStart) / 1_000,
         n_gear: Number(channels["3"] ?? 0),
         rpm: Number(channels["0"] ?? 0),
         speed: Number(channels["2"] ?? 0),
         throttle: Number(channels["4"] ?? 0),
+        x: position?.x ?? null,
+        y: position?.y ?? null,
       });
     }
   }

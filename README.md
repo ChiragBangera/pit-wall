@@ -10,10 +10,11 @@ session from 2023 onward. Season, session, drivers, lap modes, and laps are
 encoded in the URL so a comparison can be refreshed or shared without saving
 it locally.
 
-Telemetry is aligned by reconstructed lap distance rather than elapsed-time
-percentage, so driver traces and published turn markers share the same axis.
-Qualifying laps retain their Q1, Q2, or Q3 phase, and archive heartbeat records
-anchor every lap to the car-data stream's actual UTC clock.
+Telemetry is aligned by projecting the official car-position coordinates onto
+the same circuit polyline that supplies the turn markers. Physical
+start/finish-line crossings set the lap boundaries, avoiding the variable
+delivery delay in timing messages. Qualifying laps retain their Q1, Q2, or Q3
+phase.
 
 Each selected lap also reports distance-weighted average throttle input and the
 percentage of lap distance for which the broadcast brake channel is active.
@@ -34,7 +35,8 @@ circuit geometry as a fallback when published length metadata is unavailable.
 - OpenF1 for additional live and historical timing, weather, race control, and
   radio when available.
 - Jolpica F1 for schedules, results, standings, and long-term historical data.
-- MultiViewer circuit metadata for dynamic turn markers.
+- Formula 1's position channel for physical lap boundaries and track position.
+- MultiViewer circuit metadata for the circuit polyline and dynamic turn markers.
 - F1 API circuit metadata for published lap lengths.
 
 All upstream requests run server-side with caching disabled. The project does
