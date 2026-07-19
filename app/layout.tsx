@@ -25,14 +25,14 @@ export async function generateMetadata(): Promise<Metadata> {
       default: "Pole Position F1",
       template: "%s | Pole Position F1",
     },
-    description: "Compare Formula 1 throttle and braking inputs turn by turn.",
+    description: "Compare up to four Formula 1 drivers turn by turn with lap and tyre context.",
     icons: {
       icon: "/favicon.svg",
       shortcut: "/favicon.svg",
     },
     openGraph: {
       title: "Pole Position F1 — Throttle & Braking",
-      description: "Turn-by-turn Formula 1 driver input comparison.",
+      description: "Multi-driver Formula 1 throttle and braking comparison with lap and tyre context.",
       type: "website",
       url: origin,
       images: [{ url: `${origin}/og.png`, width: 1792, height: 1024, alt: "Pole Position F1 throttle and braking comparison" }],
@@ -40,7 +40,7 @@ export async function generateMetadata(): Promise<Metadata> {
     twitter: {
       card: "summary_large_image",
       title: "Pole Position F1 — Throttle & Braking",
-      description: "Turn-by-turn Formula 1 driver input comparison.",
+      description: "Multi-driver Formula 1 throttle and braking comparison with lap and tyre context.",
       images: [`${origin}/og.png`],
     },
   };

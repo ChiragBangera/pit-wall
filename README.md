@@ -1,17 +1,20 @@
 # Pole Position F1
 
-A stateless Formula 1 telemetry and timing dashboard. The first view compares
-two drivers' throttle and braking inputs turn by turn.
+A stateless Formula 1 telemetry and timing dashboard. The first view overlays
+two to four drivers' throttle and braking inputs turn by turn. Each driver can
+use a specific lap or their fastest valid lap of the session, with the actual
+tyre compound shown alongside the selection.
 
 Historical comparison is available for every finalized Formula 1 timing
-session from 2023 onward. Season, session, drivers, and laps are encoded in the
-URL so a comparison can be refreshed or shared without saving it locally.
+session from 2023 onward. Season, session, drivers, lap modes, and laps are
+encoded in the URL so a comparison can be refreshed or shared without saving
+it locally.
 
 ## Data sources
 
 - Formula 1's finalized live-timing archive for historical session discovery,
-  drivers, laps, and car telemetry. Completed weekend sessions remain
-  selectable while another session is live.
+  drivers, laps, tyre compounds, and car telemetry. Completed weekend sessions
+  remain selectable while another session is live.
 - OpenF1 for additional live and historical timing, weather, race control, and
   radio when available.
 - Jolpica F1 for schedules, results, standings, and long-term historical data.

@@ -67,6 +67,7 @@ export type HistoricalLap = {
   is_pit_out_lap: boolean;
   lap_duration: number;
   lap_number: number;
+  tyre_compound: string | null;
 };
 
 export type HistoricalCarData = {
@@ -207,6 +208,7 @@ function parseTimingStream(text: string, sessionStart: string) {
       is_pit_out_lap: isPitOutLap,
       lap_duration: (finishTime - start) / 1_000,
       lap_number: lapNumber,
+      tyre_compound: null,
     });
     state.lastFinishTime = finishTime;
   };
@@ -265,12 +267,44 @@ function parseTimingStream(text: string, sessionStart: string) {
   );
 }
 
+function parseTyreCompounds(text: string, sessionStart: string) {
+  const startTime = new Date(sessionStart).getTime();
+  const events = new Map<number, Array<{ compound: string; time: number }>>();
+
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    if (line.length <= 12) continue;
+    let update: {
+      Lines?: Record<string, { Stints?: Record<string, { Compound?: string }> }>;
+    };
+    try {
+      update = JSON.parse(line.slice(12));
+    } catch {
+      continue;
+    }
+
+    const time = startTime + elapsedMilliseconds(line.slice(0, 12));
+    for (const [number, driver] of Object.entries(update.Lines ?? {})) {
+      for (const stint of Object.values(driver.Stints ?? {})) {
+        const compound = stint?.Compound?.toUpperCase();
+        if (!compound || compound === "UNKNOWN") continue;
+        const driverEvents = events.get(Number(number)) ?? [];
+        driverEvents.push({ compound, time });
+        events.set(Number(number), driverEvents);
+      }
+    }
+  }
+
+  return events;
+}
+
 export async function fetchHistoricalSessionData(year: number, sessionKey: number) {
   const { meeting, session } = await resolveSession(year, sessionKey);
   const path = session.Path as string;
-  const [driverList, timingStream] = await Promise.all([
+  const [driverList, timingStream, tyreStream] = await Promise.all([
     fetchArchiveJson<Record<string, DriverRecord>>(`${path}DriverList.json`),
     fetchArchiveText(`${path}TimingData.jsonStream`),
+    fetchArchiveText(`${path}TimingAppData.jsonStream`).catch(() => ""),
   ]);
   const drivers = Object.values(driverList).map((driver) => ({
     driver_number: Number(driver.RacingNumber),
@@ -280,7 +314,15 @@ export async function fetchHistoricalSessionData(year: number, sessionKey: numbe
     team_name: driver.TeamName,
   } satisfies HistoricalDriver));
   const sessionStart = normalizeSession(year, meeting, session).date_start;
-  return { drivers, laps: parseTimingStream(timingStream, sessionStart) };
+  const tyreEvents = parseTyreCompounds(tyreStream, sessionStart);
+  const laps = parseTimingStream(timingStream, sessionStart).map((lap) => {
+    const finishTime = new Date(lap.date_start).getTime() + lap.lap_duration * 1_000;
+    const compound = tyreEvents.get(lap.driver_number)
+      ?.filter((event) => event.time <= finishTime)
+      .at(-1)?.compound ?? null;
+    return { ...lap, tyre_compound: compound };
+  });
+  return { drivers, laps };
 }
 
 function decodeBase64(value: string) {
