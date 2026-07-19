@@ -23,7 +23,7 @@ type Driver = {
 type Lap = {
   date_start: string; driver_number: number; is_pit_in_lap: boolean;
   is_pit_out_lap: boolean; lap_duration: number; lap_number: number;
-  tyre_compound: string | null;
+  qualifying_part: number | null; tyre_compound: string | null;
 };
 type CarData = {
   brake: number; date: string; driver_number: number; n_gear: number;
@@ -81,10 +81,11 @@ function formatSession(session: Session) {
 }
 
 function formatLapOption(lap: Lap) {
+  const phase = lap.qualifying_part ? `Q${lap.qualifying_part} · ` : "";
   const tyre = lap.tyre_compound ? ` · ${lap.tyre_compound}` : "";
-  if (lap.is_pit_out_lap) return `Lap ${lap.lap_number} · OUT LAP${tyre}`;
-  if (lap.is_pit_in_lap) return `Lap ${lap.lap_number} · IN LAP · ${formatLap(lap.lap_duration)}${tyre}`;
-  return `Lap ${lap.lap_number} · ${formatLap(lap.lap_duration)}${tyre}`;
+  if (lap.is_pit_out_lap) return `${phase}Lap ${lap.lap_number} · OUT LAP${tyre}`;
+  if (lap.is_pit_in_lap) return `${phase}Lap ${lap.lap_number} · IN LAP · ${formatLap(lap.lap_duration)}${tyre}`;
+  return `${phase}Lap ${lap.lap_number} · ${formatLap(lap.lap_duration)}${tyre}`;
 }
 
 function tyreTone(compound: string | null) {
@@ -119,10 +120,29 @@ function calculateTrackLength(circuit: CircuitData | null) {
 function normalizeTelemetry(data: CarData[], lap: Lap): TelemetrySample[] {
   const start = new Date(lap.date_start).getTime();
   const duration = lap.lap_duration * 1000;
-  return data
-    .map((sample) => ({ ...sample, progress: ((new Date(sample.date).getTime() - start) / duration) * 100 }))
-    .filter((sample) => sample.progress >= 0 && sample.progress <= 100)
-    .sort((a, b) => a.progress - b.progress);
+  const samples = data
+    .filter((sample) => {
+      const time = new Date(sample.date).getTime();
+      return time >= start && time <= start + duration;
+    })
+    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  if (!samples.length) return [];
+
+  const distances = [0];
+  for (let index = 1; index < samples.length; index += 1) {
+    const elapsed = Math.min(2, Math.max(0, (
+      new Date(samples[index].date).getTime() - new Date(samples[index - 1].date).getTime()
+    ) / 1_000));
+    const averageSpeed = (samples[index - 1].speed + samples[index].speed) / 2 / 3.6;
+    distances.push(distances[index - 1] + averageSpeed * elapsed);
+  }
+  const totalDistance = distances.at(-1) ?? 0;
+  return samples.map((sample, index) => ({
+    ...sample,
+    progress: totalDistance > 0
+      ? (distances[index] / totalDistance) * 100
+      : ((new Date(sample.date).getTime() - start) / duration) * 100,
+  }));
 }
 
 function cornerMetrics(
@@ -200,7 +220,7 @@ function TelemetryChart({
           },
           {
             type: "value", min: 0, max: 100, gridIndex: 1,
-            name: "LAP PROGRESS", nameLocation: "middle", nameGap: 32,
+            name: "LAP DISTANCE", nameLocation: "middle", nameGap: 32,
             nameTextStyle: { color: "#657084", fontFamily: "monospace", fontSize: 10 },
             axisLabel: { color: "#657084", formatter: "{value}%", fontFamily: "monospace" },
             axisLine: { lineStyle: { color: "#c7ceda" } }, splitLine: { show: false },
@@ -304,7 +324,7 @@ export function TelemetryComparison() {
     return [{
       color: COMPARISON_COLORS[index], driver, index,
       key: `${driver.driver_number}:${lap.lap_number}`,
-      label: `${driver.name_acronym} · L${lap.lap_number}`,
+      label: `${driver.name_acronym} · ${lap.qualifying_part ? `Q${lap.qualifying_part} ` : ""}L${lap.lap_number}`,
       lap,
     }];
   }), [selections, drivers, laps]);
@@ -416,7 +436,10 @@ export function TelemetryComparison() {
         setTelemetry(Object.fromEntries(results.map(([key, samples]) => [key, samples])));
         setFetchedAt(results[0]?.[2] ?? "");
       } catch (cause) {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not load telemetry");
+        if (!cancelled) {
+          setTelemetry({});
+          setError(cause instanceof Error ? cause.message : "Could not load telemetry");
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -439,12 +462,13 @@ export function TelemetryComparison() {
       progress: Math.min(100, Math.max(0, (corner.length / trackLength) * 100)),
     }));
   }, [circuit, trackLength]);
-  const summaries = useMemo<CornerSummary[]>(() => corners.map((corner, index) => ({
+  const telemetryReady = comparisons.length >= 2 && comparisons.every((item) => telemetry[item.key]?.length);
+  const summaries = useMemo<CornerSummary[]>(() => telemetryReady ? corners.map((corner, index) => ({
     number: corner.number,
     metrics: comparisons.map((item) => cornerMetrics(
       telemetry[item.key] ?? [], corner, corners[index - 1], corners[index + 1], trackLength / 10,
     )),
-  })), [corners, comparisons, telemetry, trackLength]);
+  })) : [], [telemetryReady, corners, comparisons, telemetry, trackLength]);
 
   const reference = comparisons.reduce<Comparison | undefined>(
     (fastest, item) => (!fastest || item.lap.lap_duration < fastest.lap.lap_duration ? item : fastest),
@@ -507,7 +531,7 @@ export function TelemetryComparison() {
                   <button className={selection.lapMode === "specific" ? "active" : ""} onClick={() => updateSelection(index, { lapMode: "specific", lapNumber: selection.lapNumber || String(fastestDriverLap(laps, selection.driverNumber)?.lap_number ?? "") })}><Timer size={14} />Choose lap</button>
                 </div>
                 {selection.lapMode === "specific" ? <Picker label="Selected lap" value={selection.lapNumber} options={driverLaps(laps, selection.driverNumber).map((lap) => ({ value: String(lap.lap_number), label: formatLapOption(lap) }))} onChange={(lapNumber) => updateSelection(index, { lapNumber })} /> : null}
-                <div className="driver-result"><div><span>{comparison ? `Lap ${comparison.lap.lap_number}` : "—"}</span><strong>{comparison ? formatLap(comparison.lap.lap_duration) : "No lap"}</strong></div><TyreBadge compound={comparison?.lap.tyre_compound ?? null} /></div>
+                <div className="driver-result"><div><span>{comparison ? `${comparison.lap.qualifying_part ? `Q${comparison.lap.qualifying_part} · ` : ""}Lap ${comparison.lap.lap_number}` : "—"}</span><strong>{comparison ? formatLap(comparison.lap.lap_duration) : "No lap"}</strong></div><TyreBadge compound={comparison?.lap.tyre_compound ?? null} /></div>
               </article>
             );
           })}
@@ -527,10 +551,10 @@ export function TelemetryComparison() {
       <section className="chart-panel">
         <div className="panel-heading">
           <div><p className="eyebrow">Full-lap overlay</p><h2>{selectedSession?.circuit_short_name ?? "Circuit telemetry"}</h2></div>
-          <div className="comparison-legend">{comparisons.map((item) => <span key={item.key} style={{ "--driver-color": item.color } as React.CSSProperties}><i />{item.driver.name_acronym} · L{item.lap.lap_number}<TyreBadge compound={item.lap.tyre_compound} /></span>)}</div>
+          <div className="comparison-legend">{comparisons.map((item) => <span key={item.key} style={{ "--driver-color": item.color } as React.CSSProperties}><i />{item.driver.name_acronym} · {item.lap.qualifying_part ? `Q${item.lap.qualifying_part} · ` : ""}L{item.lap.lap_number}<TyreBadge compound={item.lap.tyre_compound} /></span>)}</div>
         </div>
-        {loading && !Object.keys(telemetry).length ? <div className="chart-loading"><RotateCcw className="spin" /><span>Aligning selected laps…</span></div> : <TelemetryChart comparisons={comparisons} telemetry={telemetry} corners={corners} />}
-        <div className="chart-footnote"><Gauge size={14} /><span>Scroll or pinch horizontally to inspect a turn. Brake is an on/off broadcast channel; markers use {circuitYear ?? "the latest available"} circuit geometry.</span></div>
+        {loading && !telemetryReady ? <div className="chart-loading"><RotateCcw className="spin" /><span>Distance-aligning selected laps…</span></div> : telemetryReady ? <TelemetryChart comparisons={comparisons} telemetry={telemetry} corners={corners} /> : <div className="chart-loading chart-empty"><AlertCircle /><span>Select two valid timed laps to build the overlay.</span></div>}
+        <div className="chart-footnote"><Gauge size={14} /><span>Traces are aligned by distance reconstructed from speed samples. Brake is an on/off broadcast channel; markers use {circuitYear ?? "the latest available"} circuit geometry.</span></div>
       </section>
 
       <section className="corner-panel">

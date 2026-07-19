@@ -10,6 +10,11 @@ session from 2023 onward. Season, session, drivers, lap modes, and laps are
 encoded in the URL so a comparison can be refreshed or shared without saving
 it locally.
 
+Telemetry is aligned by reconstructed lap distance rather than elapsed-time
+percentage, so driver traces and published turn markers share the same axis.
+Qualifying laps retain their Q1, Q2, or Q3 phase, and archive heartbeat records
+anchor every lap to the car-data stream's actual UTC clock.
+
 ## Data sources
 
 - Formula 1's finalized live-timing archive for historical session discovery,

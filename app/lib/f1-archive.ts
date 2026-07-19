@@ -67,6 +67,7 @@ export type HistoricalLap = {
   is_pit_out_lap: boolean;
   lap_duration: number;
   lap_number: number;
+  qualifying_part: number | null;
   tyre_compound: string | null;
 };
 
@@ -162,13 +163,27 @@ export async function fetchHistoricalSessions(year: number) {
   ).sort((a, b) => new Date(b.date_start).getTime() - new Date(a.date_start).getTime());
 }
 
-function parseTimingStream(text: string, sessionStart: string) {
-  const startTime = new Date(sessionStart).getTime();
+function parseStreamStart(heartbeat: string, fallback: string) {
+  for (const rawLine of heartbeat.split("\n")) {
+    const line = rawLine.trim();
+    if (line.length <= 12) continue;
+    try {
+      const update = JSON.parse(line.slice(12)) as { Utc?: string };
+      const utc = update.Utc ? new Date(update.Utc).getTime() : Number.NaN;
+      if (Number.isFinite(utc)) return utc - elapsedMilliseconds(line.slice(0, 12));
+    } catch { /* Try the next heartbeat. */ }
+  }
+  return new Date(fallback).getTime();
+}
+
+function parseTimingStream(text: string, streamStart: number) {
   const laps = new Map<string, HistoricalLap>();
   const driverStates = new Map<number, {
     inPit: boolean;
     lastFinishTime?: number;
     numberOfLaps: number;
+    pitInLap?: number;
+    pitInTime?: number;
     pitOutLap?: number;
     pitOutTime?: number;
   }>();
@@ -208,6 +223,7 @@ function parseTimingStream(text: string, sessionStart: string) {
       is_pit_out_lap: isPitOutLap,
       lap_duration: (finishTime - start) / 1_000,
       lap_number: lapNumber,
+      qualifying_part: null,
       tyre_compound: null,
     });
     state.lastFinishTime = finishTime;
@@ -227,12 +243,31 @@ function parseTimingStream(text: string, sessionStart: string) {
       const driverNumber = Number(number);
       const state = driverStates.get(driverNumber) ?? { inPit: true, numberOfLaps: 0 };
       driverStates.set(driverNumber, state);
-      if (timing.InPit !== undefined) state.inPit = timing.InPit;
       const numberOfLaps = Number(timing.NumberOfLaps);
-      const finishTime = startTime + elapsedMilliseconds(line.slice(0, 12));
+      const finishTime = streamStart + elapsedMilliseconds(line.slice(0, 12));
       const duration = lapSeconds(timing.LastLapTime?.Value);
 
+      if (timing.InPit !== undefined) {
+        if (timing.InPit && !state.inPit && state.numberOfLaps > 0) {
+          state.pitInLap = state.numberOfLaps;
+          state.pitInTime = finishTime;
+        }
+        state.inPit = timing.InPit;
+      }
+
       if (timing.PitOut && Number.isFinite(numberOfLaps)) {
+        if (state.pitInLap && state.pitInTime && !laps.has(`${driverNumber}:${state.pitInLap}`)) {
+          addLap({
+            driverNumber,
+            duration: state.lastFinishTime ? (state.pitInTime - state.lastFinishTime) / 1_000 : 0,
+            finishTime: state.pitInTime,
+            lapNumber: state.pitInLap,
+            state,
+            isPitInLap: true,
+          });
+        }
+        state.pitInLap = undefined;
+        state.pitInTime = undefined;
         state.pitOutLap = numberOfLaps;
         state.pitOutTime = finishTime;
       }
@@ -262,13 +297,24 @@ function parseTimingStream(text: string, sessionStart: string) {
     }
   }
 
+  for (const [driverNumber, state] of driverStates) {
+    if (!state.pitInLap || !state.pitInTime || laps.has(`${driverNumber}:${state.pitInLap}`)) continue;
+    addLap({
+      driverNumber,
+      duration: state.lastFinishTime ? (state.pitInTime - state.lastFinishTime) / 1_000 : 0,
+      finishTime: state.pitInTime,
+      lapNumber: state.pitInLap,
+      state,
+      isPitInLap: true,
+    });
+  }
+
   return [...laps.values()].sort((a, b) =>
     a.driver_number - b.driver_number || a.lap_number - b.lap_number,
   );
 }
 
-function parseTyreCompounds(text: string, sessionStart: string) {
-  const startTime = new Date(sessionStart).getTime();
+function parseTyreCompounds(text: string, streamStart: number) {
   const events = new Map<number, Array<{ compound: string; time: number }>>();
 
   for (const rawLine of text.split("\n")) {
@@ -283,7 +329,7 @@ function parseTyreCompounds(text: string, sessionStart: string) {
       continue;
     }
 
-    const time = startTime + elapsedMilliseconds(line.slice(0, 12));
+    const time = streamStart + elapsedMilliseconds(line.slice(0, 12));
     for (const [number, driver] of Object.entries(update.Lines ?? {})) {
       for (const stint of Object.values(driver.Stints ?? {})) {
         const compound = stint?.Compound?.toUpperCase();
@@ -298,13 +344,38 @@ function parseTyreCompounds(text: string, sessionStart: string) {
   return events;
 }
 
+function parseQualifyingParts(text: string) {
+  const events: Array<{ part: number; time: number }> = [];
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    if (line.length <= 12) continue;
+    let update: {
+      Series?: Record<string, { QualifyingPart?: number; Utc?: string }> | Array<unknown>;
+    };
+    try {
+      update = JSON.parse(line.slice(12));
+    } catch {
+      continue;
+    }
+    for (const phase of Object.values(update.Series ?? {})) {
+      if (!phase || typeof phase !== "object") continue;
+      const { QualifyingPart: part, Utc: utc } = phase as { QualifyingPart?: number; Utc?: string };
+      const time = utc ? new Date(utc).getTime() : Number.NaN;
+      if (part && Number.isFinite(time)) events.push({ part, time });
+    }
+  }
+  return events.sort((a, b) => a.time - b.time);
+}
+
 export async function fetchHistoricalSessionData(year: number, sessionKey: number) {
   const { meeting, session } = await resolveSession(year, sessionKey);
   const path = session.Path as string;
-  const [driverList, timingStream, tyreStream] = await Promise.all([
+  const [driverList, timingStream, tyreStream, heartbeat, sessionData] = await Promise.all([
     fetchArchiveJson<Record<string, DriverRecord>>(`${path}DriverList.json`),
     fetchArchiveText(`${path}TimingData.jsonStream`),
     fetchArchiveText(`${path}TimingAppData.jsonStream`).catch(() => ""),
+    fetchArchiveText(`${path}Heartbeat.jsonStream`).catch(() => ""),
+    fetchArchiveText(`${path}SessionData.jsonStream`).catch(() => ""),
   ]);
   const drivers = Object.values(driverList).map((driver) => ({
     driver_number: Number(driver.RacingNumber),
@@ -314,13 +385,16 @@ export async function fetchHistoricalSessionData(year: number, sessionKey: numbe
     team_name: driver.TeamName,
   } satisfies HistoricalDriver));
   const sessionStart = normalizeSession(year, meeting, session).date_start;
-  const tyreEvents = parseTyreCompounds(tyreStream, sessionStart);
-  const laps = parseTimingStream(timingStream, sessionStart).map((lap) => {
+  const streamStart = parseStreamStart(heartbeat, sessionStart);
+  const tyreEvents = parseTyreCompounds(tyreStream, streamStart);
+  const qualifyingParts = parseQualifyingParts(sessionData);
+  const laps = parseTimingStream(timingStream, streamStart).map((lap) => {
     const finishTime = new Date(lap.date_start).getTime() + lap.lap_duration * 1_000;
     const compound = tyreEvents.get(lap.driver_number)
       ?.filter((event) => event.time <= finishTime)
       .at(-1)?.compound ?? null;
-    return { ...lap, tyre_compound: compound };
+    const qualifyingPart = qualifyingParts.filter((event) => event.time <= finishTime).at(-1)?.part ?? null;
+    return { ...lap, qualifying_part: qualifyingPart, tyre_compound: compound };
   });
   return { drivers, laps };
 }
@@ -342,9 +416,13 @@ export async function fetchHistoricalTelemetry(
 ) {
   const { session } = await resolveSession(year, sessionKey);
   const path = session.Path as string;
-  const timingStream = await fetchArchiveText(`${path}TimingData.jsonStream`);
+  const [timingStream, heartbeat] = await Promise.all([
+    fetchArchiveText(`${path}TimingData.jsonStream`),
+    fetchArchiveText(`${path}Heartbeat.jsonStream`).catch(() => ""),
+  ]);
   const sessionStart = withOffset(session.StartDate, session.GmtOffset);
-  const lap = parseTimingStream(timingStream, sessionStart).find((candidate) =>
+  const streamStart = parseStreamStart(heartbeat, sessionStart);
+  const lap = parseTimingStream(timingStream, streamStart).find((candidate) =>
     candidate.driver_number === driverNumber && candidate.lap_number === lapNumber,
   );
   if (!lap) {
