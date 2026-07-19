@@ -15,6 +15,9 @@ percentage, so driver traces and published turn markers share the same axis.
 Qualifying laps retain their Q1, Q2, or Q3 phase, and archive heartbeat records
 anchor every lap to the car-data stream's actual UTC clock.
 
+Each selected lap also reports distance-weighted average throttle input and the
+percentage of lap distance for which the broadcast brake channel is active.
+
 ## Data sources
 
 - Formula 1's finalized live-timing archive for historical session discovery,

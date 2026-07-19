@@ -117,6 +117,14 @@ h1 { margin-bottom: 13px; font-size: clamp(2.5rem, 5vw, 4.8rem); font-weight: 69
 .driver-result > div { display: grid; gap: 3px; }
 .driver-result span { color: #6a7485; font: .62rem/1 var(--font-geist-mono), monospace; text-transform: uppercase; }
 .driver-result strong { font: 760 1.12rem/1 var(--font-geist-mono), monospace; }
+.driver-usage { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.driver-usage > div { display: grid; grid-template-columns: 1fr auto; gap: 5px 8px; min-width: 0; border: 1px solid #d8dee8; border-radius: 9px; padding: 9px; background: #f7f9fc; }
+.driver-usage span { color: #667186; font: 720 .54rem/1 var(--font-geist-mono), monospace; letter-spacing: .035em; text-transform: uppercase; }
+.driver-usage strong { color: #172033; font: 780 .78rem/1 var(--font-geist-mono), monospace; }
+.driver-usage i { grid-column: 1 / -1; height: 4px; overflow: hidden; border-radius: 999px; background: #e2e7ee; }
+.driver-usage i b { display: block; height: 100%; border-radius: inherit; background: var(--driver-color); transition: width .25s ease; }
+.driver-usage > div:last-child i b { background: #d7263d; }
+.usage-definition { margin: 14px 2px 0; color: #687386; font-size: .68rem; line-height: 1.45; }
 .add-driver { display: flex; min-height: 230px; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 1px dashed #9da9ba; border-radius: 13px; background: #f8f9fb; color: #536075; cursor: pointer; }
 .add-driver:hover { border-color: #0067c5; background: #f2f7fc; color: #0067c5; }
 .add-driver span { font-size: .72rem; }

@@ -52,6 +52,7 @@ type Comparison = {
 };
 type CornerMetric = { brakeOffset: number | null; minThrottle: number; apexSpeed: number | null };
 type CornerSummary = { number: number; metrics: CornerMetric[] };
+type InputTotals = { brake: number; throttle: number };
 
 const COMPARISON_COLORS = ["#d7263d", "#0067c5", "#7a3cff", "#00876a"];
 const CURRENT_YEAR = new Date().getUTCFullYear();
@@ -143,6 +144,30 @@ function normalizeTelemetry(data: CarData[], lap: Lap): TelemetrySample[] {
       ? (distances[index] / totalDistance) * 100
       : ((new Date(sample.date).getTime() - start) / duration) * 100,
   }));
+}
+
+function calculateInputTotals(samples: TelemetrySample[]): InputTotals | null {
+  if (samples.length < 2) return null;
+  let brakeDistance = 0;
+  let throttleIntegral = 0;
+  let totalDistance = 0;
+
+  for (let index = 1; index < samples.length; index += 1) {
+    const previous = samples[index - 1];
+    const current = samples[index];
+    const distance = Math.max(0, current.progress - previous.progress);
+    if (!distance) continue;
+    totalDistance += distance;
+    throttleIntegral += ((previous.throttle + current.throttle) / 2) * distance;
+    const brakeShare = ((previous.brake > 0 ? 1 : 0) + (current.brake > 0 ? 1 : 0)) / 2;
+    brakeDistance += brakeShare * distance;
+  }
+
+  if (!totalDistance) return null;
+  return {
+    brake: (brakeDistance / totalDistance) * 100,
+    throttle: throttleIntegral / totalDistance,
+  };
 }
 
 function cornerMetrics(
@@ -519,6 +544,7 @@ export function TelemetryComparison() {
           {selections.map((selection, index) => {
             const driver = drivers.find((item) => String(item.driver_number) === selection.driverNumber);
             const comparison = comparisons.find((item) => item.index === index);
+            const totals = comparison ? calculateInputTotals(telemetry[comparison.key] ?? []) : null;
             const options = drivers.filter((item) =>
               String(item.driver_number) === selection.driverNumber || !selections.some((selected) => selected.driverNumber === String(item.driver_number)),
             );
@@ -532,11 +558,24 @@ export function TelemetryComparison() {
                 </div>
                 {selection.lapMode === "specific" ? <Picker label="Selected lap" value={selection.lapNumber} options={driverLaps(laps, selection.driverNumber).map((lap) => ({ value: String(lap.lap_number), label: formatLapOption(lap) }))} onChange={(lapNumber) => updateSelection(index, { lapNumber })} /> : null}
                 <div className="driver-result"><div><span>{comparison ? `${comparison.lap.qualifying_part ? `Q${comparison.lap.qualifying_part} · ` : ""}Lap ${comparison.lap.lap_number}` : "—"}</span><strong>{comparison ? formatLap(comparison.lap.lap_duration) : "No lap"}</strong></div><TyreBadge compound={comparison?.lap.tyre_compound ?? null} /></div>
+                <div className="driver-usage" aria-label={`${driver?.name_acronym ?? "Driver"} lap input totals`}>
+                  <div>
+                    <span>Avg throttle</span>
+                    <strong>{totals ? `${totals.throttle.toFixed(1)}%` : "—"}</strong>
+                    <i aria-hidden="true"><b style={{ width: totals ? `${totals.throttle}%` : "0%" }} /></i>
+                  </div>
+                  <div>
+                    <span>Brake active</span>
+                    <strong>{totals ? `${totals.brake.toFixed(1)}%` : "—"}</strong>
+                    <i aria-hidden="true"><b style={{ width: totals ? `${totals.brake}%` : "0%" }} /></i>
+                  </div>
+                </div>
               </article>
             );
           })}
           {selections.length < MAX_DRIVERS && selections.length < drivers.length ? <button className="add-driver" onClick={addDriver}><Plus size={20} /><strong>Add another driver</strong><span>Compare up to four</span></button> : null}
         </div>
+        <p className="usage-definition">Average throttle is distance-weighted pedal input. Brake active is the percentage of lap distance with the broadcast brake channel on.</p>
       </section>
 
       {error ? <section className="message-card error-card"><AlertCircle /><div><strong>Telemetry unavailable</strong><p>{error}</p></div></section> : null}
