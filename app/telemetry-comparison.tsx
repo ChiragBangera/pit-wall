@@ -23,7 +23,9 @@ type Driver = {
 type Lap = {
   date_start: string; driver_number: number; is_pit_in_lap: boolean;
   is_pit_out_lap: boolean; lap_duration: number; lap_number: number;
-  qualifying_part: number | null; tyre_compound: string | null;
+  qualifying_part: number | null; sector_1_duration: number | null;
+  sector_2_duration: number | null; sector_3_duration: number | null;
+  tyre_compound: string | null;
 };
 type CarData = {
   brake: number; date: string; driver_number: number; n_gear: number;
@@ -54,6 +56,7 @@ type CornerMetric = { brakeOffset: number | null; minThrottle: number; apexSpeed
 type CornerSummary = { number: number; metrics: CornerMetric[] };
 type InputTotals = { brake: number; throttle: number };
 type ChartMetric = "inputs" | "speed";
+type SectorSummary = { boundary: number | null; number: number; times: Array<number | null> };
 
 const COMPARISON_COLORS = ["#d7263d", "#0067c5", "#7a3cff", "#00876a"];
 const CURRENT_YEAR = new Date().getUTCFullYear();
@@ -75,6 +78,14 @@ async function getData<T>(path: string): Promise<Envelope<T>> {
 function formatLap(seconds: number) {
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${(seconds % 60).toFixed(3).padStart(6, "0")}`;
+}
+
+function formatSector(seconds: number | null) {
+  return seconds === null ? "—" : `${seconds.toFixed(3)}s`;
+}
+
+function lapSectors(lap: Lap) {
+  return [lap.sector_1_duration, lap.sector_2_duration, lap.sector_3_duration];
 }
 
 function formatSession(session: Session) {
@@ -201,6 +212,19 @@ function alignTelemetryChannel(
   return aligned;
 }
 
+function progressAtElapsed(samples: TelemetrySample[], lap: Lap, elapsedSeconds: number) {
+  if (samples.length < 2 || elapsedSeconds <= 0 || elapsedSeconds >= lap.lap_duration) return null;
+  const target = new Date(lap.date_start).getTime() + elapsedSeconds * 1_000;
+  const afterIndex = samples.findIndex((sample) => new Date(sample.date).getTime() >= target);
+  if (afterIndex <= 0) return afterIndex === 0 ? samples[0].progress : null;
+  const before = samples[afterIndex - 1];
+  const after = samples[afterIndex];
+  const beforeTime = new Date(before.date).getTime();
+  const afterTime = new Date(after.date).getTime();
+  const ratio = afterTime > beforeTime ? (target - beforeTime) / (afterTime - beforeTime) : 0;
+  return before.progress + (after.progress - before.progress) * ratio;
+}
+
 function cornerMetrics(
   telemetry: TelemetrySample[], corner: CornerMarker, previous: CornerMarker | undefined,
   next: CornerMarker | undefined, trackLengthMetres: number,
@@ -228,12 +252,13 @@ function offsetLabel(value: number | null) {
 }
 
 function TelemetryChart({
-  comparisons, telemetry, corners, metric,
+  comparisons, telemetry, corners, metric, sectorBoundaries,
 }: {
   comparisons: Comparison[];
   telemetry: Record<string, TelemetrySample[]>;
   corners: CornerMarker[];
   metric: ChartMetric;
+  sectorBoundaries: number[];
 }) {
   const chartRef = useRef<HTMLDivElement>(null);
 
@@ -249,12 +274,20 @@ function TelemetryChart({
       const speeds = comparisons.flatMap((item) => (telemetry[item.key] ?? []).map((sample) => sample.speed));
       const speedMin = speeds.length ? Math.max(0, Math.floor((Math.min(...speeds) - 10) / 25) * 25) : 0;
       const speedMax = speeds.length ? Math.ceil((Math.max(...speeds) + 10) / 25) * 25 : 350;
-      const turnMarkers = {
+      const chartMarkers = {
         silent: true,
         symbol: "none",
         lineStyle: { color: "#cbd2dd", width: 1, type: "dashed" },
         label: { color: "#657084", fontFamily: "monospace", fontSize: 9, formatter: "T{b}" },
-        data: corners.map((corner) => ({ name: String(corner.number), xAxis: corner.progress })),
+        data: [
+          ...corners.map((corner) => ({ name: String(corner.number), xAxis: corner.progress })),
+          ...sectorBoundaries.map((boundary, index) => ({
+            name: `S${index + 1} / S${index + 2}`,
+            xAxis: boundary,
+            lineStyle: { color: "#172033", width: 1.5, type: "solid" },
+            label: { color: "#172033", fontWeight: 700, formatter: "{b}" },
+          })),
+        ],
       };
       chart.setOption({
         animation: false,
@@ -333,7 +366,7 @@ function TelemetryChart({
             name: item.label, type: "line", xAxisIndex: 0, yAxisIndex: 0,
             data: alignTelemetryChannel(data, "speed"), symbol: "none",
             lineStyle: { color: item.color, width: 2.5 }, itemStyle: { color: item.color },
-            markLine: index === 0 ? turnMarkers : undefined,
+            markLine: index === 0 ? chartMarkers : undefined,
           };
         }) : comparisons.flatMap((item, index) => {
           const data = telemetry[item.key] ?? [];
@@ -342,7 +375,7 @@ function TelemetryChart({
               name: item.label, type: "line", xAxisIndex: 0, yAxisIndex: 0,
               data: alignTelemetryChannel(data, "throttle"), symbol: "none",
               lineStyle: { color: item.color, width: 2.5 }, itemStyle: { color: item.color },
-              markLine: index === 0 ? turnMarkers : undefined,
+              markLine: index === 0 ? chartMarkers : undefined,
             },
             {
               name: `${item.label} brake`, type: "line", xAxisIndex: 1, yAxisIndex: 1,
@@ -362,7 +395,7 @@ function TelemetryChart({
       (chartElement as HTMLDivElement & { cleanup?: () => void }).cleanup?.();
       chart?.dispose();
     };
-  }, [comparisons, telemetry, corners, metric]);
+  }, [comparisons, telemetry, corners, metric, sectorBoundaries]);
 
   return <div className="telemetry-chart" ref={chartRef} role="img" aria-label={metric === "speed" ? "Speed comparison chart" : "Throttle and braking comparison chart"} />;
 }
@@ -561,6 +594,29 @@ export function TelemetryComparison() {
       telemetry[item.key] ?? [], corner, corners[index - 1], corners[index + 1], trackLength / 10,
     )),
   })) : [], [telemetryReady, corners, comparisons, telemetry, trackLength]);
+  const sectorSummaries = useMemo<SectorSummary[]>(() => [0, 1, 2].map((sectorIndex) => {
+    const times = comparisons.map((item) => lapSectors(item.lap)[sectorIndex] ?? null);
+    if (sectorIndex === 2 || !telemetryReady) return { boundary: null, number: sectorIndex + 1, times };
+    const positions = comparisons.flatMap((item) => {
+      const sectors = lapSectors(item.lap);
+      const elapsed = sectors.slice(0, sectorIndex + 1).reduce<number | null>(
+        (sum, sector) => sum === null || sector === null ? null : sum + sector,
+        0,
+      );
+      if (elapsed === null) return [];
+      const progress = progressAtElapsed(telemetry[item.key] ?? [], item.lap, elapsed);
+      return progress === null ? [] : [progress];
+    });
+    return {
+      boundary: positions.length ? positions.reduce((sum, position) => sum + position, 0) / positions.length : null,
+      number: sectorIndex + 1,
+      times,
+    };
+  }), [comparisons, telemetry, telemetryReady]);
+  const sectorBoundaries = useMemo(
+    () => sectorSummaries.flatMap((sector) => sector.boundary === null ? [] : [sector.boundary]),
+    [sectorSummaries],
+  );
 
   const reference = comparisons.reduce<Comparison | undefined>(
     (fastest, item) => (!fastest || item.lap.lap_duration < fastest.lap.lap_duration ? item : fastest),
@@ -665,8 +721,23 @@ export function TelemetryComparison() {
             <div className="comparison-legend">{comparisons.map((item) => <span key={item.key} style={{ "--driver-color": item.color } as React.CSSProperties}><i />{item.driver.name_acronym} · {item.lap.qualifying_part ? `Q${item.lap.qualifying_part} · ` : ""}L{item.lap.lap_number}<TyreBadge compound={item.lap.tyre_compound} /></span>)}</div>
           </div>
         </div>
-        {loading && !telemetryReady ? <div className="chart-loading"><RotateCcw className="spin" /><span>Distance-aligning selected laps…</span></div> : telemetryReady ? <TelemetryChart comparisons={comparisons} telemetry={telemetry} corners={corners} metric={chartMetric} /> : <div className="chart-loading chart-empty"><AlertCircle /><span>Select two valid timed laps to build the overlay.</span></div>}
-        <div className="chart-footnote"><Gauge size={14} /><span>{chartMetric === "speed" ? "Speed traces use the Formula 1 broadcast channel and are aligned by reconstructed lap distance." : "Throttle traces are distance-aligned; brake is an on/off broadcast channel."} Markers use {circuitYear ?? "the latest available"} circuit geometry.</span></div>
+        {loading && !telemetryReady ? <div className="chart-loading"><RotateCcw className="spin" /><span>Distance-aligning selected laps…</span></div> : telemetryReady ? <TelemetryChart comparisons={comparisons} telemetry={telemetry} corners={corners} metric={chartMetric} sectorBoundaries={sectorBoundaries} /> : <div className="chart-loading chart-empty"><AlertCircle /><span>Select two valid timed laps to build the overlay.</span></div>}
+        <div className="sector-callouts" aria-label="Selected-lap sector timing">
+          <div className="sector-callouts-heading"><span>Selected-lap sectors</span><small>Official timing splits</small></div>
+          {sectorSummaries.map((sector) => {
+            const validTimes = sector.times.filter((time): time is number => time !== null);
+            const best = validTimes.length ? Math.min(...validTimes) : null;
+            return <article className="sector-card" key={sector.number}>
+              <div><strong>Sector {sector.number}</strong>{sector.boundary !== null ? <small>ends at {sector.boundary.toFixed(1)}% distance</small> : <small>finish line</small>}</div>
+              <div className="sector-times">{comparisons.map((item, index) => {
+                const time = sector.times[index];
+                const delta = time !== null && best !== null ? time - best : null;
+                return <span key={item.key}><i style={{ background: item.color }} /><b>{item.driver.name_acronym}</b><strong>{formatSector(time)}</strong><em>{delta === null ? "N/A" : delta < 0.0005 ? "BEST" : `+${delta.toFixed(3)}`}</em></span>;
+              })}</div>
+            </article>;
+          })}
+        </div>
+        <div className="chart-footnote"><Gauge size={14} /><span>{chartMetric === "speed" ? "Speed traces use the Formula 1 broadcast channel and are aligned by reconstructed lap distance." : "Throttle traces are distance-aligned; brake is an on/off broadcast channel."} Turn markers use {circuitYear ?? "the latest available"} circuit geometry; sector times come from official timing, with chart boundaries averaged from the selected laps&apos; telemetry positions.</span></div>
       </section>
 
       <section className="corner-panel">

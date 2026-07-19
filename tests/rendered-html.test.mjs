@@ -27,6 +27,8 @@ test("server-renders the telemetry comparison view", async () => {
   assert.match(html, /Throttle traces are distance-aligned/);
   assert.match(html, /Average throttle is distance-weighted/);
   assert.match(html, /Full-lap chart metric/);
+  assert.match(html, /Selected-lap sectors/);
+  assert.match(html, /Official timing splits/);
   assert.match(html, /No stored data/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/);
 });

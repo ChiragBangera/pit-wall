@@ -37,6 +37,7 @@ type TimingLine = {
   NumberOfLaps?: number;
   PitOut?: boolean;
   LastLapTime?: { Value?: string };
+  Sectors?: Array<{ Value?: string }> | Record<string, { Value?: string }>;
 };
 
 export type HistoricalSession = {
@@ -68,6 +69,9 @@ export type HistoricalLap = {
   lap_duration: number;
   lap_number: number;
   qualifying_part: number | null;
+  sector_1_duration: number | null;
+  sector_2_duration: number | null;
+  sector_3_duration: number | null;
   tyre_compound: string | null;
 };
 
@@ -177,8 +181,7 @@ function parseStreamStart(heartbeat: string, fallback: string) {
 }
 
 function parseTimingStream(text: string, streamStart: number) {
-  const laps = new Map<string, HistoricalLap>();
-  const driverStates = new Map<number, {
+  type DriverTimingState = {
     inPit: boolean;
     lastFinishTime?: number;
     numberOfLaps: number;
@@ -186,7 +189,11 @@ function parseTimingStream(text: string, streamStart: number) {
     pitInTime?: number;
     pitOutLap?: number;
     pitOutTime?: number;
-  }>();
+    sectors: [number | null, number | null, number | null];
+  };
+
+  const laps = new Map<string, HistoricalLap>();
+  const driverStates = new Map<number, DriverTimingState>();
 
   const addLap = ({
     driverNumber,
@@ -200,11 +207,7 @@ function parseTimingStream(text: string, streamStart: number) {
     duration: number;
     finishTime: number;
     lapNumber: number;
-    state: {
-      lastFinishTime?: number;
-      pitOutLap?: number;
-      pitOutTime?: number;
-    };
+    state: DriverTimingState;
     isPitInLap: boolean;
   }) => {
     if (lapNumber < 1 || laps.has(`${driverNumber}:${lapNumber}`)) return;
@@ -216,17 +219,28 @@ function parseTimingStream(text: string, streamStart: number) {
         : state.lastFinishTime;
     if (!start || finishTime <= start) return;
 
+    const lapDuration = (finishTime - start) / 1_000;
+    const hasCompleteSectors = state.sectors.every((sector): sector is number => sector !== null);
+    const sectorSum = hasCompleteSectors
+      ? state.sectors.reduce<number>((sum, sector) => sum + sector, 0)
+      : null;
+    const sectorsMatchLap = sectorSum !== null && Math.abs(sectorSum - lapDuration) < 0.05;
+
     laps.set(`${driverNumber}:${lapNumber}`, {
       date_start: new Date(start).toISOString(),
       driver_number: driverNumber,
       is_pit_in_lap: isPitInLap,
       is_pit_out_lap: isPitOutLap,
-      lap_duration: (finishTime - start) / 1_000,
+      lap_duration: lapDuration,
       lap_number: lapNumber,
       qualifying_part: null,
+      sector_1_duration: sectorsMatchLap ? state.sectors[0] : null,
+      sector_2_duration: sectorsMatchLap ? state.sectors[1] : null,
+      sector_3_duration: sectorsMatchLap ? state.sectors[2] : null,
       tyre_compound: null,
     });
     state.lastFinishTime = finishTime;
+    state.sectors = [null, null, null];
   };
 
   for (const rawLine of text.split("\n")) {
@@ -241,11 +255,21 @@ function parseTimingStream(text: string, streamStart: number) {
 
     for (const [number, timing] of Object.entries(update.Lines ?? {})) {
       const driverNumber = Number(number);
-      const state = driverStates.get(driverNumber) ?? { inPit: true, numberOfLaps: 0 };
+      const state = driverStates.get(driverNumber) ?? {
+        inPit: true,
+        numberOfLaps: 0,
+        sectors: [null, null, null] as [number | null, number | null, number | null],
+      };
       driverStates.set(driverNumber, state);
       const numberOfLaps = Number(timing.NumberOfLaps);
       const finishTime = streamStart + elapsedMilliseconds(line.slice(0, 12));
       const duration = lapSeconds(timing.LastLapTime?.Value);
+
+      for (const [sectorIndex, sector] of Object.entries(timing.Sectors ?? {})) {
+        const index = Number(sectorIndex);
+        if (index < 0 || index > 2 || sector.Value === undefined) continue;
+        state.sectors[index] = sector.Value ? lapSeconds(sector.Value) : null;
+      }
 
       if (timing.InPit !== undefined) {
         if (timing.InPit && !state.inPit && state.numberOfLaps > 0) {
@@ -270,6 +294,7 @@ function parseTimingStream(text: string, streamStart: number) {
         state.pitInTime = undefined;
         state.pitOutLap = numberOfLaps;
         state.pitOutTime = finishTime;
+        state.sectors = [null, null, null];
       }
 
       if (Number.isFinite(numberOfLaps)) {

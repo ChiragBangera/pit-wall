@@ -21,6 +21,8 @@ The full-lap chart can switch in place between the throttle/brake input overlay
 and broadcast speed in km/h; the selected metric is encoded in the URL.
 All visible drivers are resampled onto a shared 0.1% distance grid so a hover
 tooltip reports every comparison series at the same point on the lap.
+Official S1, S2, and S3 timing splits are shown for each selected lap with
+best-sector deltas, and the S1/S2 and S2/S3 boundaries are marked on the chart.
 
 ## Data sources
 
