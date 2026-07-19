@@ -17,6 +17,8 @@ anchor every lap to the car-data stream's actual UTC clock.
 
 Each selected lap also reports distance-weighted average throttle input and the
 percentage of lap distance for which the broadcast brake channel is active.
+The full-lap chart can switch in place between the throttle/brake input overlay
+and broadcast speed in km/h; the selected metric is encoded in the URL.
 
 ## Data sources
 

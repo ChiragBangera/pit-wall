@@ -53,6 +53,7 @@ type Comparison = {
 type CornerMetric = { brakeOffset: number | null; minThrottle: number; apexSpeed: number | null };
 type CornerSummary = { number: number; metrics: CornerMetric[] };
 type InputTotals = { brake: number; throttle: number };
+type ChartMetric = "inputs" | "speed";
 
 const COMPARISON_COLORS = ["#d7263d", "#0067c5", "#7a3cff", "#00876a"];
 const CURRENT_YEAR = new Date().getUTCFullYear();
@@ -197,11 +198,12 @@ function offsetLabel(value: number | null) {
 }
 
 function TelemetryChart({
-  comparisons, telemetry, corners,
+  comparisons, telemetry, corners, metric,
 }: {
   comparisons: Comparison[];
   telemetry: Record<string, TelemetrySample[]>;
   corners: CornerMarker[];
+  metric: ChartMetric;
 }) {
   const chartRef = useRef<HTMLDivElement>(null);
 
@@ -214,10 +216,22 @@ function TelemetryChart({
     void import("./echarts-client").then(({ echarts }) => {
       if (disposed) return;
       chart = echarts.init(chartElement, undefined, { renderer: "canvas" });
+      const speeds = comparisons.flatMap((item) => (telemetry[item.key] ?? []).map((sample) => sample.speed));
+      const speedMin = speeds.length ? Math.max(0, Math.floor((Math.min(...speeds) - 10) / 25) * 25) : 0;
+      const speedMax = speeds.length ? Math.ceil((Math.max(...speeds) + 10) / 25) * 25 : 350;
+      const turnMarkers = {
+        silent: true,
+        symbol: "none",
+        lineStyle: { color: "#cbd2dd", width: 1, type: "dashed" },
+        label: { color: "#657084", fontFamily: "monospace", fontSize: 9, formatter: "T{b}" },
+        data: corners.map((corner) => ({ name: String(corner.number), xAxis: corner.progress })),
+      };
       chart.setOption({
         animation: false,
         backgroundColor: "transparent",
-        grid: [
+        grid: metric === "speed" ? [
+          { left: 72, right: 28, top: 60, bottom: 64 },
+        ] : [
           { left: 62, right: 26, top: 60, height: "43%" },
           { left: 62, right: 26, top: "70%", height: "15%" },
         ],
@@ -237,7 +251,16 @@ function TelemetryChart({
           textStyle: { color: "#172033", fontFamily: "monospace" },
           axisPointer: { type: "line", lineStyle: { color: "#788397", type: "dashed" } },
         },
-        xAxis: [
+        xAxis: metric === "speed" ? [
+          {
+            type: "value", min: 0, max: 100, gridIndex: 0,
+            name: "LAP DISTANCE", nameLocation: "middle", nameGap: 34,
+            nameTextStyle: { color: "#657084", fontFamily: "monospace", fontSize: 10 },
+            axisLabel: { color: "#657084", formatter: "{value}%", fontFamily: "monospace" },
+            axisLine: { lineStyle: { color: "#c7ceda" } },
+            splitLine: { lineStyle: { color: "#e9edf3" } },
+          },
+        ] : [
           {
             type: "value", min: 0, max: 100, gridIndex: 0,
             axisLabel: { show: false }, axisLine: { show: false },
@@ -251,7 +274,15 @@ function TelemetryChart({
             axisLine: { lineStyle: { color: "#c7ceda" } }, splitLine: { show: false },
           },
         ],
-        yAxis: [
+        yAxis: metric === "speed" ? [
+          {
+            type: "value", min: speedMin, max: speedMax, gridIndex: 0,
+            name: "SPEED", nameGap: 42,
+            nameTextStyle: { color: "#657084", fontFamily: "monospace", fontSize: 10 },
+            axisLabel: { color: "#657084", formatter: "{value} km/h", fontFamily: "monospace" },
+            axisLine: { show: false }, splitLine: { lineStyle: { color: "#e9edf3" } },
+          },
+        ] : [
           {
             type: "value", min: 0, max: 100, gridIndex: 0, name: "THROTTLE", nameGap: 30,
             nameTextStyle: { color: "#657084", fontFamily: "monospace", fontSize: 10 },
@@ -265,19 +296,23 @@ function TelemetryChart({
             axisLine: { show: false }, splitLine: { lineStyle: { color: "#e9edf3" } },
           },
         ],
-        dataZoom: [{ type: "inside", xAxisIndex: [0, 1], filterMode: "none" }],
-        series: comparisons.flatMap((item, index) => {
+        dataZoom: [{ type: "inside", xAxisIndex: metric === "speed" ? [0] : [0, 1], filterMode: "none" }],
+        series: metric === "speed" ? comparisons.map((item, index) => {
+          const data = telemetry[item.key] ?? [];
+          return {
+            name: item.label, type: "line", xAxisIndex: 0, yAxisIndex: 0,
+            data: data.map((sample) => [sample.progress, sample.speed]), symbol: "none",
+            lineStyle: { color: item.color, width: 2.5 }, itemStyle: { color: item.color },
+            markLine: index === 0 ? turnMarkers : undefined,
+          };
+        }) : comparisons.flatMap((item, index) => {
           const data = telemetry[item.key] ?? [];
           return [
             {
               name: item.label, type: "line", xAxisIndex: 0, yAxisIndex: 0,
               data: data.map((sample) => [sample.progress, sample.throttle]), symbol: "none",
               lineStyle: { color: item.color, width: 2.5 }, itemStyle: { color: item.color },
-              markLine: index === 0 ? {
-                silent: true, symbol: "none", lineStyle: { color: "#cbd2dd", width: 1, type: "dashed" },
-                label: { color: "#657084", fontFamily: "monospace", fontSize: 9, formatter: "T{b}" },
-                data: corners.map((corner) => ({ name: String(corner.number), xAxis: corner.progress })),
-              } : undefined,
+              markLine: index === 0 ? turnMarkers : undefined,
             },
             {
               name: `${item.label} brake`, type: "line", xAxisIndex: 1, yAxisIndex: 1,
@@ -297,9 +332,9 @@ function TelemetryChart({
       (chartElement as HTMLDivElement & { cleanup?: () => void }).cleanup?.();
       chart?.dispose();
     };
-  }, [comparisons, telemetry, corners]);
+  }, [comparisons, telemetry, corners, metric]);
 
-  return <div className="telemetry-chart" ref={chartRef} role="img" aria-label="Throttle and braking comparison chart" />;
+  return <div className="telemetry-chart" ref={chartRef} role="img" aria-label={metric === "speed" ? "Speed comparison chart" : "Throttle and braking comparison chart"} />;
 }
 
 function Picker({
@@ -335,6 +370,7 @@ export function TelemetryComparison() {
   const [circuit, setCircuit] = useState<CircuitData | null>(null);
   const [circuitYear, setCircuitYear] = useState<number | null>(null);
   const [fetchedAt, setFetchedAt] = useState("");
+  const [chartMetric, setChartMetric] = useState<ChartMetric>("inputs");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const initialQuery = useRef<URLSearchParams | null>(null);
@@ -358,6 +394,7 @@ export function TelemetryComparison() {
     initialQuery.current = new URLSearchParams(window.location.search);
     const requestedSeason = initialQuery.current.get("season");
     if (requestedSeason && AVAILABLE_SEASONS.includes(requestedSeason)) setSeason(requestedSeason);
+    if (initialQuery.current.get("metric") === "speed") setChartMetric("speed");
   }, []);
 
   useEffect(() => {
@@ -476,8 +513,8 @@ export function TelemetryComparison() {
   useEffect(() => {
     if (!season || !sessionKey || selections.length < 2) return;
     const driversValue = selections.map((item) => `${item.driverNumber}:${item.lapMode === "fastest" ? "fastest" : item.lapNumber}`).join(",");
-    window.history.replaceState(null, "", `?${new URLSearchParams({ season, session: sessionKey, drivers: driversValue })}`);
-  }, [season, sessionKey, selections]);
+    window.history.replaceState(null, "", `?${new URLSearchParams({ season, session: sessionKey, drivers: driversValue, metric: chartMetric })}`);
+  }, [season, sessionKey, selections, chartMetric]);
 
   const trackLength = useMemo(() => calculateTrackLength(circuit), [circuit]);
   const corners = useMemo<CornerMarker[]>(() => {
@@ -590,10 +627,16 @@ export function TelemetryComparison() {
       <section className="chart-panel">
         <div className="panel-heading">
           <div><p className="eyebrow">Full-lap overlay</p><h2>{selectedSession?.circuit_short_name ?? "Circuit telemetry"}</h2></div>
-          <div className="comparison-legend">{comparisons.map((item) => <span key={item.key} style={{ "--driver-color": item.color } as React.CSSProperties}><i />{item.driver.name_acronym} · {item.lap.qualifying_part ? `Q${item.lap.qualifying_part} · ` : ""}L{item.lap.lap_number}<TyreBadge compound={item.lap.tyre_compound} /></span>)}</div>
+          <div className="panel-tools">
+            <div className="metric-switch" role="group" aria-label="Full-lap chart metric">
+              <button type="button" className={chartMetric === "inputs" ? "active" : ""} aria-pressed={chartMetric === "inputs"} onClick={() => setChartMetric("inputs")}>Inputs</button>
+              <button type="button" className={chartMetric === "speed" ? "active" : ""} aria-pressed={chartMetric === "speed"} onClick={() => setChartMetric("speed")}>Speed</button>
+            </div>
+            <div className="comparison-legend">{comparisons.map((item) => <span key={item.key} style={{ "--driver-color": item.color } as React.CSSProperties}><i />{item.driver.name_acronym} · {item.lap.qualifying_part ? `Q${item.lap.qualifying_part} · ` : ""}L{item.lap.lap_number}<TyreBadge compound={item.lap.tyre_compound} /></span>)}</div>
+          </div>
         </div>
-        {loading && !telemetryReady ? <div className="chart-loading"><RotateCcw className="spin" /><span>Distance-aligning selected laps…</span></div> : telemetryReady ? <TelemetryChart comparisons={comparisons} telemetry={telemetry} corners={corners} /> : <div className="chart-loading chart-empty"><AlertCircle /><span>Select two valid timed laps to build the overlay.</span></div>}
-        <div className="chart-footnote"><Gauge size={14} /><span>Traces are aligned by distance reconstructed from speed samples. Brake is an on/off broadcast channel; markers use {circuitYear ?? "the latest available"} circuit geometry.</span></div>
+        {loading && !telemetryReady ? <div className="chart-loading"><RotateCcw className="spin" /><span>Distance-aligning selected laps…</span></div> : telemetryReady ? <TelemetryChart comparisons={comparisons} telemetry={telemetry} corners={corners} metric={chartMetric} /> : <div className="chart-loading chart-empty"><AlertCircle /><span>Select two valid timed laps to build the overlay.</span></div>}
+        <div className="chart-footnote"><Gauge size={14} /><span>{chartMetric === "speed" ? "Speed traces use the Formula 1 broadcast channel and are aligned by reconstructed lap distance." : "Throttle traces are distance-aligned; brake is an on/off broadcast channel."} Markers use {circuitYear ?? "the latest available"} circuit geometry.</span></div>
       </section>
 
       <section className="corner-panel">
