@@ -171,6 +171,36 @@ function calculateInputTotals(samples: TelemetrySample[]): InputTotals | null {
   };
 }
 
+function alignTelemetryChannel(
+  samples: TelemetrySample[],
+  channel: "brake" | "speed" | "throttle",
+) {
+  if (samples.length < 2) return [];
+  const aligned: Array<[number, number]> = [];
+  let sampleIndex = 0;
+
+  for (let gridIndex = 0; gridIndex <= 1_000; gridIndex += 1) {
+    const progress = gridIndex / 10;
+    while (
+      sampleIndex + 1 < samples.length - 1
+      && samples[sampleIndex + 1].progress < progress
+    ) sampleIndex += 1;
+
+    const before = samples[sampleIndex];
+    const after = samples[Math.min(sampleIndex + 1, samples.length - 1)];
+    if (channel === "brake") {
+      aligned.push([progress, before.brake > 0 ? 100 : 0]);
+      continue;
+    }
+
+    const span = after.progress - before.progress;
+    const ratio = span > 0 ? Math.min(1, Math.max(0, (progress - before.progress) / span)) : 0;
+    const value = before[channel] + (after[channel] - before[channel]) * ratio;
+    aligned.push([progress, Number(value.toFixed(1))]);
+  }
+  return aligned;
+}
+
 function cornerMetrics(
   telemetry: TelemetrySample[], corner: CornerMarker, previous: CornerMarker | undefined,
   next: CornerMarker | undefined, trackLengthMetres: number,
@@ -249,7 +279,7 @@ function TelemetryChart({
           borderColor: "#ccd3df",
           borderWidth: 1,
           textStyle: { color: "#172033", fontFamily: "monospace" },
-          axisPointer: { type: "line", lineStyle: { color: "#788397", type: "dashed" } },
+          axisPointer: { type: "line", snap: true, lineStyle: { color: "#788397", type: "dashed" } },
         },
         xAxis: metric === "speed" ? [
           {
@@ -301,7 +331,7 @@ function TelemetryChart({
           const data = telemetry[item.key] ?? [];
           return {
             name: item.label, type: "line", xAxisIndex: 0, yAxisIndex: 0,
-            data: data.map((sample) => [sample.progress, sample.speed]), symbol: "none",
+            data: alignTelemetryChannel(data, "speed"), symbol: "none",
             lineStyle: { color: item.color, width: 2.5 }, itemStyle: { color: item.color },
             markLine: index === 0 ? turnMarkers : undefined,
           };
@@ -310,13 +340,13 @@ function TelemetryChart({
           return [
             {
               name: item.label, type: "line", xAxisIndex: 0, yAxisIndex: 0,
-              data: data.map((sample) => [sample.progress, sample.throttle]), symbol: "none",
+              data: alignTelemetryChannel(data, "throttle"), symbol: "none",
               lineStyle: { color: item.color, width: 2.5 }, itemStyle: { color: item.color },
               markLine: index === 0 ? turnMarkers : undefined,
             },
             {
               name: `${item.label} brake`, type: "line", xAxisIndex: 1, yAxisIndex: 1,
-              data: data.map((sample) => [sample.progress, sample.brake]), symbol: "none", step: "end",
+              data: alignTelemetryChannel(data, "brake"), symbol: "none", step: "end",
               lineStyle: { color: item.color, width: 2 }, areaStyle: { color: item.color, opacity: 0.06 },
             },
           ];
