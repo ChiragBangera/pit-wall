@@ -20,6 +20,8 @@ test("server-renders the telemetry comparison view", async () => {
   assert.match(html, /Throttle &amp; braking/);
   assert.match(html, /Driver inputs/);
   assert.match(html, /Drivers and laps/);
+  assert.match(html, /Race pace/);
+  assert.match(html, /Lap time by lap number/);
   assert.match(html, /Finalised timing archive/);
   assert.match(html, /Season/);
   assert.match(html, /Formula 1 timing archive/);

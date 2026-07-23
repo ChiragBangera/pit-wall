@@ -395,6 +395,28 @@ function parseQualifyingParts(text: string) {
   return events.sort((a, b) => a.time - b.time);
 }
 
+function markTyreChangeLaps(laps: HistoricalLap[]) {
+  const byDriver = new Map<number, HistoricalLap[]>();
+  for (const lap of laps) {
+    const driverLaps = byDriver.get(lap.driver_number) ?? [];
+    driverLaps.push(lap);
+    byDriver.set(lap.driver_number, driverLaps);
+  }
+
+  for (const driverLaps of byDriver.values()) {
+    driverLaps.sort((a, b) => a.lap_number - b.lap_number);
+    for (let index = 1; index < driverLaps.length; index += 1) {
+      const previous = driverLaps[index - 1];
+      const current = driverLaps[index];
+      if (!previous.tyre_compound || !current.tyre_compound) continue;
+      if (previous.tyre_compound === current.tyre_compound) continue;
+      previous.is_pit_in_lap = true;
+      current.is_pit_out_lap = true;
+    }
+  }
+  return laps;
+}
+
 export async function fetchHistoricalSessionData(year: number, sessionKey: number) {
   const { meeting, session } = await resolveSession(year, sessionKey);
   const path = session.Path as string;
@@ -416,14 +438,14 @@ export async function fetchHistoricalSessionData(year: number, sessionKey: numbe
   const streamStart = parseStreamStart(heartbeat, sessionStart);
   const tyreEvents = parseTyreCompounds(tyreStream, streamStart);
   const qualifyingParts = parseQualifyingParts(sessionData);
-  const laps = parseTimingStream(timingStream, streamStart).map((lap) => {
+  const laps = markTyreChangeLaps(parseTimingStream(timingStream, streamStart).map((lap) => {
     const finishTime = new Date(lap.date_start).getTime() + lap.lap_duration * 1_000;
     const compound = tyreEvents.get(lap.driver_number)
       ?.filter((event) => event.time <= finishTime)
       .at(-1)?.compound ?? null;
     const qualifyingPart = qualifyingParts.filter((event) => event.time <= finishTime).at(-1)?.part ?? null;
     return { ...lap, qualifying_part: qualifyingPart, tyre_compound: compound };
-  });
+  }));
   return { drivers, laps };
 }
 

@@ -4,8 +4,8 @@ import { TelemetryComparison } from "./telemetry-comparison";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Throttle & Braking Comparison",
-  description: "Compare up to four Formula 1 drivers turn by turn with lap and tyre context.",
+  title: "F1 Telemetry & Race Pace",
+  description: "Compare Formula 1 telemetry, corner performance, and lap-by-lap race pace.",
 };
 
 export default function Home() {

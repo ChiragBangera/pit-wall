@@ -5,12 +5,20 @@ two to four drivers' throttle and braking inputs turn by turn. Each driver can
 use a specific lap or their fastest valid lap of the session, with the actual
 tyre compound shown alongside the selection.
 
+The race-pace view plots every timed lap for the selected drivers with lap
+number on the x-axis and official lap duration on the y-axis. Shared hover
+tooltips report every available driver in `m:ss.SSS` format with tyre, phase,
+and pit-cycle context. Clean-lap mode removes pit and tyre-change boundary
+laps while retaining gaps in each trace; all-timed-laps mode restores the
+complete session timeline.
+
 Historical comparison is available for every finalized Formula 1 timing
 session from 2023 onward. Season, session, drivers, lap modes, and laps are
 encoded in the URL so a comparison can be refreshed or shared without saving
 it locally. Shared URLs preserve their explicit lap choices on first load;
 changing the season or session keeps available selected drivers and resets each
-one to their fastest valid lap in the new session.
+one to their fastest valid lap in the new session. The selected analysis view
+and race-pace filter are encoded in the URL as well.
 
 Telemetry is aligned by projecting the official car-position coordinates onto
 the same circuit polyline that supplies the turn markers. Physical
