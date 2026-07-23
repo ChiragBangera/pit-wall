@@ -1165,7 +1165,7 @@ export function TelemetryComparison() {
   const [fetchedAt, setFetchedAt] = useState("");
   const [chartMetric, setChartMetric] = useState<ChartMetric>("inputs");
   const [viewMode, setViewMode] = useState<ViewMode>("telemetry");
-  const [paceFilter, setPaceFilter] = useState<RacePaceFilter>("clean");
+  const [paceFilter, setPaceFilter] = useState<RacePaceFilter>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const initialQuery = useRef<URLSearchParams | null>(null);
@@ -1200,7 +1200,7 @@ export function TelemetryComparison() {
     if (requestedSeason && AVAILABLE_SEASONS.includes(requestedSeason)) setSeason(requestedSeason);
     if (initialQuery.current.get("metric") === "speed") setChartMetric("speed");
     if (initialQuery.current.get("view") === "pace") setViewMode("pace");
-    if (initialQuery.current.get("pace") === "all") setPaceFilter("all");
+    if (initialQuery.current.get("pace") === "clean") setPaceFilter("clean");
   }, []);
 
   useEffect(() => {
@@ -1556,8 +1556,8 @@ export function TelemetryComparison() {
           <div><p className="eyebrow">Lap-by-lap chart</p><h2>{selectedSession?.circuit_short_name ?? "Race pace"}</h2></div>
           <div className="panel-tools">
             <div className="metric-switch pace-filter-switch" role="group" aria-label="Race pace lap filter">
-              <button type="button" className={paceFilter === "clean" ? "active" : ""} aria-pressed={paceFilter === "clean"} onClick={() => setPaceFilter("clean")}>Clean laps</button>
-              <button type="button" className={paceFilter === "all" ? "active" : ""} aria-pressed={paceFilter === "all"} onClick={() => setPaceFilter("all")}>All timed laps</button>
+              <button type="button" className={paceFilter === "all" ? "active" : ""} aria-pressed={paceFilter === "all"} onClick={() => setPaceFilter("all")}>All laps</button>
+              <button type="button" className={paceFilter === "clean" ? "active" : ""} aria-pressed={paceFilter === "clean"} onClick={() => setPaceFilter("clean")}>Pace laps</button>
             </div>
             <div className="comparison-legend">{racePaceDrivers.map((item) => <span className={item.lineType === "dashed" ? "dashed" : ""} key={item.acronym} style={{ "--driver-color": item.color } as React.CSSProperties}><i />{item.acronym} · {item.teamName}</span>)}</div>
           </div>
@@ -1565,7 +1565,7 @@ export function TelemetryComparison() {
         {racePaceDrivers.length >= 2
           ? <RacePaceChart drivers={racePaceDrivers} filter={paceFilter} />
           : <div className="chart-loading chart-empty"><AlertCircle /><span>Select at least two drivers to compare race pace.</span></div>}
-        <div className="chart-footnote"><Timer size={14} /><span>Hover any lap to compare all selected drivers in Formula timing format (m:ss.SSS), with tyre compound and lap status. Clean laps exclude official yellow, safety-car, VSC, pit-cycle, and tyre-change boundary laps; All timed laps keeps the complete official lap-time trace.</span></div>
+        <div className="chart-footnote"><Timer size={14} /><span>All laps is the default and keeps every official timed lap. Hover to see all selected drivers in Formula timing format (m:ss.SSS), with tyre compound and highlighted neutralised or pit status. Pace laps is an optional focused view that removes yellow, safety-car, VSC, pit-cycle, and tyre-change boundary laps.</span></div>
       </section> : <>
       <section className="chart-panel">
         <div className="panel-heading">

@@ -32,11 +32,16 @@ function lapContext(lap: RacePaceLap) {
   const parts = [
     lap.tyre_compound ?? "TYRE N/A",
     lap.qualifying_part ? `Q${lap.qualifying_part}` : null,
+  ].filter(Boolean);
+  return parts.join(" · ");
+}
+
+function lapStatus(lap: RacePaceLap) {
+  return [
     lap.is_neutralised ? "NEUTRALISED" : null,
     lap.is_pit_in_lap ? "PIT IN" : null,
     lap.is_pit_out_lap ? "PIT OUT" : null,
-  ].filter(Boolean);
-  return parts.join(" · ");
+  ].filter(Boolean).join(" · ");
 }
 
 function displayedLaps(driver: RacePaceDriver, filter: RacePaceFilter) {
@@ -107,17 +112,23 @@ export function RacePaceChart({
               const item = params.find((param) => param.seriesName === driver.acronym);
               const lap = item?.data?.lap;
               if (!lap) return `<span style="color:${driver.color}">●</span> <strong>${driver.acronym}</strong> <span style="color:#7a8495">—</span>`;
+              const status = lapStatus(lap);
+              const statusLine = status
+                ? `<br/><span style="display:inline-block;margin:4px 0 0 17px;border-radius:4px;padding:3px 5px;background:#fff0d9;color:#9a4f00;font-weight:700">${status}</span>`
+                : "";
               if (item?.data?.excluded) {
                 return [
                   `<span style="color:${driver.color}">●</span> <strong>${driver.acronym}</strong>`,
-                  `<strong style="float:right;margin-left:24px;color:#7a8495">EXCLUDED</strong>`,
+                  `<strong style="float:right;margin-left:24px;color:#7a8495">PACE FILTERED</strong>`,
                   `<br/><span style="color:#6b7586;margin-left:17px">${lapContext(lap)}</span>`,
+                  statusLine,
                 ].join("");
               }
               return [
                 `<span style="color:${driver.color}">●</span> <strong>${driver.acronym}</strong>`,
                 `<strong style="float:right;margin-left:24px">${formatLapTime(lap.lap_duration)}</strong>`,
                 `<br/><span style="color:#6b7586;margin-left:17px">${lapContext(lap)}</span>`,
+                statusLine,
               ].join("");
             });
 
@@ -168,16 +179,23 @@ export function RacePaceChart({
             name: driver.acronym,
             type: "line",
             data: driver.laps.map((lap) => {
-              const excluded = filter === "clean" && (
+              const flagged = (
                 lap.is_neutralised
                 || lap.is_pit_in_lap
                 || lap.is_pit_out_lap
               );
+              const excluded = filter === "clean" && flagged;
               return {
                 value: [lap.lap_number, excluded ? null : lap.lap_duration],
                 excluded,
                 lap,
-                symbolSize: !excluded && Math.abs(lap.lap_duration - best) < 0.0005 ? 10 : 6,
+                symbol: flagged ? "diamond" : "circle",
+                symbolSize: !excluded && Math.abs(lap.lap_duration - best) < 0.0005 ? 10 : flagged ? 8 : 6,
+                itemStyle: flagged ? {
+                  color: "#fff0d9",
+                  borderColor: driver.color,
+                  borderWidth: 2,
+                } : undefined,
               };
             }),
             connectNulls: false,

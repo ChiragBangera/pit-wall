@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 async function render(path = "/") {
@@ -37,4 +38,14 @@ test("server-renders the telemetry comparison view", async () => {
   assert.match(html, /kilometre axis uses the published circuit length/);
   assert.match(html, /No stored data/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/);
+});
+
+test("race pace defaults to the complete lap timeline", async () => {
+  const source = await readFile(
+    new URL("../app/telemetry-comparison.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /useState<RacePaceFilter>\("all"\)/);
+  assert.match(source, />All laps<\/button>/);
+  assert.match(source, />Pace laps<\/button>/);
 });

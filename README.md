@@ -8,9 +8,10 @@ tyre compound shown alongside the selection.
 The race-pace view plots every timed lap for the selected drivers with lap
 number on the x-axis and official lap duration on the y-axis. Shared hover
 tooltips report every available driver in `m:ss.SSS` format with tyre, phase,
-and lap-status context. Clean-lap mode removes official yellow, safety-car,
-VSC, pit, and tyre-change boundary laps while retaining gaps in each trace;
-all-timed-laps mode restores the complete session timeline.
+and lap-status context. All-laps mode is the default and shows the complete
+official timeline, with neutralised and pit-cycle laps highlighted. The
+optional pace-laps mode removes official yellow, safety-car, VSC, pit, and
+tyre-change boundary laps while retaining gaps in each trace.
 
 Historical comparison is available for every finalized Formula 1 timing
 session from 2023 onward. Season, session, drivers, lap modes, and laps are
