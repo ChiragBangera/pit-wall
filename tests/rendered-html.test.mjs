@@ -23,6 +23,8 @@ test("server-renders the telemetry comparison view", async () => {
   assert.match(html, /Drivers and laps/);
   assert.match(html, /Race pace/);
   assert.match(html, /Lap time by lap number/);
+  assert.match(html, /Stints/);
+  assert.match(html, /Tyres, consistency and trend/);
   assert.match(html, /Finalised timing archive/);
   assert.match(html, /Season/);
   assert.match(html, /Formula 1 timing archive/);
@@ -48,4 +50,5 @@ test("race pace defaults to the complete lap timeline", async () => {
   assert.match(source, /useState<RacePaceFilter>\("all"\)/);
   assert.match(source, />All laps<\/button>/);
   assert.match(source, />Pace laps<\/button>/);
+  assert.match(source, /setViewMode\("stints"\)/);
 });

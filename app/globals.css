@@ -92,7 +92,7 @@ h1 { margin-bottom: 13px; font-size: clamp(2.5rem, 5vw, 4.8rem); font-weight: 69
 .session-detail strong { grid-row: 2; font-size: .93rem; }
 .session-detail small { grid-column: 2; grid-row: 1 / span 2; align-self: center; border-radius: 999px; padding: 6px 9px; background: #edf1f6; color: #495468; font: 700 .62rem/1 var(--font-geist-mono), monospace; text-transform: uppercase; }
 
-.view-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: min(520px, 100%); margin: -4px 0 18px; border: 1px solid #cbd3df; border-radius: 13px; padding: 5px; background: #e9edf3; }
+.view-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: min(760px, 100%); margin: -4px 0 18px; border: 1px solid #cbd3df; border-radius: 13px; padding: 5px; background: #e9edf3; }
 .view-switch button { display: grid; justify-items: start; gap: 5px; min-height: 62px; border: 1px solid transparent; border-radius: 9px; padding: 11px 14px; background: transparent; color: #667085; text-align: left; cursor: pointer; }
 .view-switch button:hover { color: #172033; }
 .view-switch button.active { border-color: #bdc7d5; background: #fff; color: #172033; box-shadow: 0 3px 10px rgba(31,47,71,.09); }
@@ -171,6 +171,24 @@ h1 { margin-bottom: 13px; font-size: clamp(2.5rem, 5vw, 4.8rem); font-weight: 69
 .race-pace-chart { width: 100%; height: 570px; background: linear-gradient(180deg, #fff, #fbfcfe); }
 .race-pace-panel { margin-top: 18px; }
 .pace-filter-switch { width: 248px; }
+.stint-analysis-chart { width: 100%; height: 520px; background: linear-gradient(180deg, #fff, #fbfcfe); }
+.stint-driver-groups { display: grid; gap: 1px; border-top: 1px solid #d9dfe8; background: #d9dfe8; }
+.stint-driver-group { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; padding: 20px 24px; background: #fbfcfe; }
+.stint-driver-heading { display: grid; grid-template-columns: 7px minmax(0, 1fr); align-content: start; gap: 5px 10px; min-width: 0; padding-top: 5px; }
+.stint-driver-heading > i { grid-row: 1 / span 2; width: 7px; height: 38px; border-radius: 99px; background: var(--driver-color); }
+.stint-driver-heading > div { display: grid; gap: 4px; min-width: 0; }
+.stint-driver-heading strong { color: #172033; font: 800 .9rem/1 var(--font-geist-mono), monospace; }
+.stint-driver-heading small { overflow: hidden; color: #6b7586; font-size: .63rem; text-overflow: ellipsis; white-space: nowrap; }
+.stint-driver-heading > span { grid-column: 2; width: fit-content; border-radius: 999px; padding: 5px 7px; background: #edf1f6; color: #5f6a7c; font: 720 .55rem/1 var(--font-geist-mono), monospace; text-transform: uppercase; }
+.stint-card-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 10px; min-width: 0; }
+.stint-card { display: grid; gap: 11px; min-width: 0; border: 1px solid #d3dae4; border-radius: 12px; padding: 13px; background: #fff; box-shadow: 0 6px 18px rgba(38,54,79,.045); }
+.stint-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.stint-card-heading > span { color: #667085; font: 760 .6rem/1 var(--font-geist-mono), monospace; letter-spacing: .06em; text-transform: uppercase; }
+.stint-card > strong { color: #172033; font: 780 1.05rem/1 var(--font-geist-mono), monospace; }
+.stint-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.stint-metrics > div { display: grid; gap: 4px; border-radius: 8px; padding: 9px; background: #f5f7fa; }
+.stint-metrics span { color: #707b8c; font: 700 .5rem/1 var(--font-geist-mono), monospace; text-transform: uppercase; }
+.stint-metrics b { color: #263247; font: 760 .67rem/1.1 var(--font-geist-mono), monospace; }
 .chart-loading { display: flex; align-items: center; justify-content: center; gap: 12px; height: 540px; color: #667085; font: .75rem/1 var(--font-geist-mono), monospace; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -296,6 +314,8 @@ footer { display: flex; justify-content: center; gap: 26px; padding-top: 28px; c
   .comparison-legend { justify-content: flex-start; }
   .telemetry-chart, .chart-loading { height: 470px; }
   .race-pace-chart { height: 480px; }
+  .stint-analysis-chart { height: 470px; }
+  .stint-driver-group { grid-template-columns: 1fr; }
   .sector-callouts { grid-template-columns: 1fr; }
   .sector-callouts-heading { grid-column: auto; padding-bottom: 12px; }
   .battle-grid, .battle-ranking { grid-template-columns: 1fr; }

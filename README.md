@@ -13,6 +13,12 @@ official timeline, with neutralised and pit-cycle laps highlighted. The
 optional pace-laps mode removes official yellow, safety-car, VSC, pit, and
 tyre-change boundary laps while retaining gaps in each trace.
 
+The stint-analysis view automatically groups those official tyre and pit-cycle
+signals into observed runs. It compares representative median pace,
+consistency, and the raw seconds-per-lap trend for each stint. The observed
+stint-lap axis is deliberately not presented as absolute tyre age when a used
+set may have been fitted, and the trend is labelled as not fuel-corrected.
+
 Historical comparison is available for every finalized Formula 1 timing
 session from 2023 onward. Season, session, drivers, lap modes, and laps are
 encoded in the URL so a comparison can be refreshed or shared without saving
