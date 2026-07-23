@@ -64,6 +64,7 @@ export type HistoricalDriver = {
 export type HistoricalLap = {
   date_start: string;
   driver_number: number;
+  is_neutralised: boolean;
   is_pit_in_lap: boolean;
   is_pit_out_lap: boolean;
   lap_duration: number;
@@ -232,6 +233,7 @@ function parseTimingStream(text: string, streamStart: number) {
     laps.set(`${driverNumber}:${lapNumber}`, {
       date_start: new Date(start).toISOString(),
       driver_number: driverNumber,
+      is_neutralised: false,
       is_pit_in_lap: isPitInLap,
       is_pit_out_lap: isPitOutLap,
       lap_duration: lapDuration,
@@ -395,6 +397,34 @@ function parseQualifyingParts(text: string) {
   return events.sort((a, b) => a.time - b.time);
 }
 
+function parseTrackStatus(text: string, streamStart: number) {
+  const events: Array<{ status: string; time: number }> = [];
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    if (line.length <= 12) continue;
+    let update: { Status?: string };
+    try {
+      update = JSON.parse(line.slice(12));
+    } catch {
+      continue;
+    }
+    if (!update.Status) continue;
+    events.push({
+      status: update.Status,
+      time: streamStart + elapsedMilliseconds(line.slice(0, 12)),
+    });
+  }
+  return events.sort((a, b) => a.time - b.time);
+}
+
+function lapWasNeutralised(lap: HistoricalLap, events: ReturnType<typeof parseTrackStatus>) {
+  const start = new Date(lap.date_start).getTime();
+  const finish = start + lap.lap_duration * 1_000;
+  const statusAtStart = events.filter((event) => event.time <= start).at(-1)?.status ?? "1";
+  if (statusAtStart !== "1") return true;
+  return events.some((event) => event.time > start && event.time < finish && event.status !== "1");
+}
+
 function markTyreChangeLaps(laps: HistoricalLap[]) {
   const byDriver = new Map<number, HistoricalLap[]>();
   for (const lap of laps) {
@@ -420,12 +450,13 @@ function markTyreChangeLaps(laps: HistoricalLap[]) {
 export async function fetchHistoricalSessionData(year: number, sessionKey: number) {
   const { meeting, session } = await resolveSession(year, sessionKey);
   const path = session.Path as string;
-  const [driverList, timingStream, tyreStream, heartbeat, sessionData] = await Promise.all([
+  const [driverList, timingStream, tyreStream, heartbeat, sessionData, trackStatusStream] = await Promise.all([
     fetchArchiveJson<Record<string, DriverRecord>>(`${path}DriverList.json`),
     fetchArchiveText(`${path}TimingData.jsonStream`),
     fetchArchiveText(`${path}TimingAppData.jsonStream`).catch(() => ""),
     fetchArchiveText(`${path}Heartbeat.jsonStream`).catch(() => ""),
     fetchArchiveText(`${path}SessionData.jsonStream`).catch(() => ""),
+    fetchArchiveText(`${path}TrackStatus.jsonStream`).catch(() => ""),
   ]);
   const drivers = Object.values(driverList).map((driver) => ({
     driver_number: Number(driver.RacingNumber),
@@ -438,13 +469,19 @@ export async function fetchHistoricalSessionData(year: number, sessionKey: numbe
   const streamStart = parseStreamStart(heartbeat, sessionStart);
   const tyreEvents = parseTyreCompounds(tyreStream, streamStart);
   const qualifyingParts = parseQualifyingParts(sessionData);
+  const trackStatusEvents = parseTrackStatus(trackStatusStream, streamStart);
   const laps = markTyreChangeLaps(parseTimingStream(timingStream, streamStart).map((lap) => {
     const finishTime = new Date(lap.date_start).getTime() + lap.lap_duration * 1_000;
     const compound = tyreEvents.get(lap.driver_number)
       ?.filter((event) => event.time <= finishTime)
       .at(-1)?.compound ?? null;
     const qualifyingPart = qualifyingParts.filter((event) => event.time <= finishTime).at(-1)?.part ?? null;
-    return { ...lap, qualifying_part: qualifyingPart, tyre_compound: compound };
+    return {
+      ...lap,
+      is_neutralised: lapWasNeutralised(lap, trackStatusEvents),
+      qualifying_part: qualifyingPart,
+      tyre_compound: compound,
+    };
   }));
   return { drivers, laps };
 }

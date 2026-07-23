@@ -27,7 +27,7 @@ type Driver = {
 };
 type Lap = {
   date_start: string; driver_number: number; is_pit_in_lap: boolean;
-  is_pit_out_lap: boolean; lap_duration: number; lap_number: number;
+  is_neutralised: boolean; is_pit_out_lap: boolean; lap_duration: number; lap_number: number;
   qualifying_part: number | null; sector_1_duration: number | null;
   sector_2_duration: number | null; sector_3_duration: number | null;
   tyre_compound: string | null;
@@ -1528,7 +1528,7 @@ export function TelemetryComparison() {
                   </div>
                   </div>
                 </> : <div className="pace-driver-summary">
-                  <div><span>Timed laps</span><strong>{driverLaps(laps, selection.driverNumber).length}</strong></div>
+                  <div><span>Clean / timed</span><strong>{driverLaps(laps, selection.driverNumber).filter((lap) => !lap.is_neutralised && !lap.is_pit_in_lap && !lap.is_pit_out_lap).length} / {driverLaps(laps, selection.driverNumber).length}</strong></div>
                   <div><span>Fastest</span><strong>{comparison ? formatLap(comparison.lap.lap_duration) : "—"}</strong></div>
                   <small>{driver?.team_name ?? "Team unavailable"}</small>
                 </div>}
@@ -1565,7 +1565,7 @@ export function TelemetryComparison() {
         {racePaceDrivers.length >= 2
           ? <RacePaceChart drivers={racePaceDrivers} filter={paceFilter} />
           : <div className="chart-loading chart-empty"><AlertCircle /><span>Select at least two drivers to compare race pace.</span></div>}
-        <div className="chart-footnote"><Timer size={14} /><span>Hover any lap to compare all selected drivers in Formula timing format (m:ss.SSS), with tyre compound and pit-lap status. Clean laps exclude pit-cycle and tyre-change boundary laps; All timed laps keeps the complete official lap-time trace.</span></div>
+        <div className="chart-footnote"><Timer size={14} /><span>Hover any lap to compare all selected drivers in Formula timing format (m:ss.SSS), with tyre compound and lap status. Clean laps exclude official yellow, safety-car, VSC, pit-cycle, and tyre-change boundary laps; All timed laps keeps the complete official lap-time trace.</span></div>
       </section> : <>
       <section className="chart-panel">
         <div className="panel-heading">

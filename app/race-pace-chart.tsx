@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 
 export type RacePaceLap = {
+  is_neutralised: boolean;
   is_pit_in_lap: boolean;
   is_pit_out_lap: boolean;
   lap_duration: number;
@@ -31,6 +32,7 @@ function lapContext(lap: RacePaceLap) {
   const parts = [
     lap.tyre_compound ?? "TYRE N/A",
     lap.qualifying_part ? `Q${lap.qualifying_part}` : null,
+    lap.is_neutralised ? "NEUTRALISED" : null,
     lap.is_pit_in_lap ? "PIT IN" : null,
     lap.is_pit_out_lap ? "PIT OUT" : null,
   ].filter(Boolean);
@@ -40,7 +42,11 @@ function lapContext(lap: RacePaceLap) {
 function displayedLaps(driver: RacePaceDriver, filter: RacePaceFilter) {
   return driver.laps.filter((lap) => (
     lap.lap_duration > 0
-    && (filter === "all" || (!lap.is_pit_in_lap && !lap.is_pit_out_lap))
+    && (filter === "all" || (
+      !lap.is_neutralised
+      && !lap.is_pit_in_lap
+      && !lap.is_pit_out_lap
+    ))
   ));
 }
 
@@ -68,12 +74,13 @@ export function RacePaceChart({
       chart = echarts.init(element, undefined, { renderer: "canvas" });
 
       const allLaps = visibleByDriver.flat();
+      const allTimedLaps = drivers.flatMap((driver) => driver.laps);
       const durations = allLaps.map((lap) => lap.lap_duration);
       const fastest = durations.length ? Math.min(...durations) : 0;
       const slowest = durations.length ? Math.max(...durations) : 0;
       const padding = Math.max(0.5, (slowest - fastest) * 0.08);
-      const minLap = allLaps.length ? Math.min(...allLaps.map((lap) => lap.lap_number)) : 1;
-      const maxLap = allLaps.length ? Math.max(...allLaps.map((lap) => lap.lap_number)) : 1;
+      const minLap = allTimedLaps.length ? Math.min(...allTimedLaps.map((lap) => lap.lap_number)) : 1;
+      const maxLap = allTimedLaps.length ? Math.max(...allTimedLaps.map((lap) => lap.lap_number)) : 1;
 
       chart.setOption({
         animationDuration: 350,
@@ -161,7 +168,11 @@ export function RacePaceChart({
             name: driver.acronym,
             type: "line",
             data: driver.laps.map((lap) => {
-              const excluded = filter === "clean" && (lap.is_pit_in_lap || lap.is_pit_out_lap);
+              const excluded = filter === "clean" && (
+                lap.is_neutralised
+                || lap.is_pit_in_lap
+                || lap.is_pit_out_lap
+              );
               return {
                 value: [lap.lap_number, excluded ? null : lap.lap_duration],
                 excluded,
