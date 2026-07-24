@@ -14,7 +14,6 @@ import {
   type RacePaceDriver,
   type RacePaceFilter,
 } from "./race-pace-chart";
-import { StintAnalysis } from "./stint-analysis";
 
 type Envelope<T> = { source: string; fetchedAt: string; data: T };
 type Session = {
@@ -80,7 +79,7 @@ type CornerBattle = {
 };
 type InputTotals = { brake: number; throttle: number };
 type ChartMetric = "inputs" | "speed";
-type ViewMode = "telemetry" | "pace" | "stints";
+type ViewMode = "telemetry" | "pace";
 type SectorSummary = { boundary: number | null; number: number; times: Array<number | null> };
 type CircuitPoint = [number, number];
 type DominanceOwner = number | "tie" | "unavailable";
@@ -1201,7 +1200,6 @@ export function TelemetryComparison() {
     if (requestedSeason && AVAILABLE_SEASONS.includes(requestedSeason)) setSeason(requestedSeason);
     if (initialQuery.current.get("metric") === "speed") setChartMetric("speed");
     if (initialQuery.current.get("view") === "pace") setViewMode("pace");
-    if (initialQuery.current.get("view") === "stints") setViewMode("stints");
     if (initialQuery.current.get("pace") === "clean") setPaceFilter("clean");
   }, []);
 
@@ -1468,13 +1466,11 @@ export function TelemetryComparison() {
 
       <section className="view-heading">
         <div>
-          <p className="eyebrow">{viewMode === "pace" ? "Race pace · Lap-by-lap analysis" : viewMode === "stints" ? "Race pace · Tyre-stint analysis" : "Driver inputs · Multi-lap analysis"}</p>
-          <h1>{viewMode === "pace" ? "Lap-by-lap race pace" : viewMode === "stints" ? "Stint analysis" : "Throttle & braking comparison"}</h1>
+          <p className="eyebrow">{viewMode === "pace" ? "Race pace · Lap-by-lap analysis" : "Driver inputs · Multi-lap analysis"}</p>
+          <h1>{viewMode === "pace" ? "Lap-by-lap race pace" : "Throttle & braking comparison"}</h1>
           <p>{viewMode === "pace"
             ? "Compare every timed lap for the selected drivers, with tyre and pit-cycle context."
-            : viewMode === "stints"
-              ? "Compare representative pace, consistency, and raw pace trend across each observed tyre stint."
-              : "Layer up to four drivers, choose a specific lap or each driver's session best, and compare inputs with tyre context."}</p>
+            : "Layer up to four drivers, choose a specific lap or each driver's session best, and compare inputs with tyre context."}</p>
         </div>
         <div className="freshness"><Activity size={16} /><span>{fetchedAt ? `Updated ${new Date(fetchedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Waiting for telemetry"}</span></div>
       </section>
@@ -1486,9 +1482,6 @@ export function TelemetryComparison() {
         <button type="button" className={viewMode === "pace" ? "active" : ""} aria-current={viewMode === "pace" ? "page" : undefined} onClick={() => setViewMode("pace")}>
           <span>Race pace</span><small>Lap time by lap number</small>
         </button>
-        <button type="button" className={viewMode === "stints" ? "active" : ""} aria-current={viewMode === "stints" ? "page" : undefined} onClick={() => setViewMode("stints")}>
-          <span>Stints</span><small>Tyres, consistency and trend</small>
-        </button>
       </nav>
 
       <section className="session-bar" aria-label="Session selection">
@@ -1499,7 +1492,7 @@ export function TelemetryComparison() {
 
       <section className="comparison-builder">
         <div className="section-heading">
-          <div><p className="eyebrow">Comparison set</p><h2>{viewMode === "telemetry" ? "Drivers and laps" : "Drivers"}</h2></div>
+          <div><p className="eyebrow">Comparison set</p><h2>{viewMode === "pace" ? "Drivers" : "Drivers and laps"}</h2></div>
           <span className="selection-count">{selections.length} of {MAX_DRIVERS} drivers</span>
         </div>
         <div className="driver-grid">
@@ -1544,8 +1537,8 @@ export function TelemetryComparison() {
           })}
           {selections.length < MAX_DRIVERS && selections.length < drivers.length ? <button className="add-driver" onClick={addDriver}><Plus size={20} /><strong>Add another driver</strong><span>Compare up to four</span></button> : null}
         </div>
-        <p className="usage-definition">{viewMode !== "telemetry"
-          ? "Race-pace analysis uses every official timed lap available for each selected driver."
+        <p className="usage-definition">{viewMode === "pace"
+          ? "The race-pace chart uses every official timed lap available for each selected driver."
           : "Average throttle is distance-weighted pedal input. Brake active is the percentage of lap distance with the broadcast brake channel on."}</p>
       </section>
 
@@ -1573,15 +1566,6 @@ export function TelemetryComparison() {
           ? <RacePaceChart drivers={racePaceDrivers} filter={paceFilter} />
           : <div className="chart-loading chart-empty"><AlertCircle /><span>Select at least two drivers to compare race pace.</span></div>}
         <div className="chart-footnote"><Timer size={14} /><span>All laps is the default and keeps every official timed lap. Hover to see all selected drivers in Formula timing format (m:ss.SSS), with tyre compound and highlighted neutralised or pit status. Pace laps is an optional focused view that removes yellow, safety-car, VSC, pit-cycle, and tyre-change boundary laps.</span></div>
-      </section> : viewMode === "stints" ? <section className="chart-panel stint-analysis-panel">
-        <div className="panel-heading">
-          <div><p className="eyebrow">Tyre-stint comparison</p><h2>{selectedSession?.circuit_short_name ?? "Stint analysis"}</h2></div>
-          <div className="comparison-legend">{racePaceDrivers.map((item) => <span className={item.lineType === "dashed" ? "dashed" : ""} key={item.acronym} style={{ "--driver-color": item.color } as React.CSSProperties}><i />{item.acronym} · {item.teamName}</span>)}</div>
-        </div>
-        {racePaceDrivers.length >= 2
-          ? <StintAnalysis drivers={racePaceDrivers} />
-          : <div className="chart-loading chart-empty"><AlertCircle /><span>Select at least two drivers to compare tyre stints.</span></div>}
-        <div className="chart-footnote"><Timer size={14} /><span>Stints are detected from official tyre-compound and pit-cycle timing. The x-axis is the observed lap count within the stint, not guaranteed total tyre life when a used set is fitted. Representative pace excludes neutralised, pit-in, and pit-out laps. Raw pace trend is not fuel-corrected, so it should not be read as pure tyre degradation.</span></div>
       </section> : <>
       <section className="chart-panel">
         <div className="panel-heading">
