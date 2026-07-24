@@ -75,8 +75,16 @@ button { color: inherit; }
 .brand { display: flex; align-items: center; gap: 11px; font-size: .88rem; }
 .brand > span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--primary); color: white; font: 800 .72rem/1 var(--font-geist-mono), monospace; transform: skewX(-7deg); box-shadow: 0 5px 14px rgba(215,38,61,.2); }
 .brand small { border-left: 1px solid #c9d1dd; padding-left: 11px; color: #6a7486; font-size: .72rem; }
+.header-actions { display: flex; align-items: center; gap: 12px; }
 .live-status { display: flex; align-items: center; gap: 8px; color: #596477; font: 700 .66rem/1 var(--font-geist-mono), monospace; letter-spacing: .09em; text-transform: uppercase; }
 .live-status svg { color: #00876a; }
+.social-export-button { display: grid; grid-template-columns: auto auto; align-items: center; gap: 3px 8px; min-height: 43px; border: 1px solid #aeb9c8; border-radius: 10px; padding: 7px 11px; background: #172033; color: #fff; cursor: pointer; box-shadow: 0 5px 14px rgba(23,32,51,.14); }
+.social-export-button svg { grid-row: 1 / span 2; color: #ff4058; }
+.social-export-button span { font-size: .7rem; font-weight: 760; }
+.social-export-button small { color: #b9c2cf; font: 650 .51rem/1 var(--font-geist-mono), monospace; letter-spacing: .07em; }
+.social-export-button:hover:not(:disabled) { background: #263247; transform: translateY(-1px); }
+.social-export-button:focus-visible { outline: 2px solid #0067c5; outline-offset: 2px; }
+.social-export-button:disabled { cursor: not-allowed; opacity: .48; box-shadow: none; }
 
 .view-heading { display: flex; justify-content: space-between; align-items: end; gap: 32px; padding: 46px 0 30px; }
 .eyebrow { margin: 0 0 9px; color: #c91932; font: 750 .66rem/1.2 var(--font-geist-mono), monospace; letter-spacing: .12em; text-transform: uppercase; }
@@ -171,6 +179,39 @@ h1 { margin-bottom: 13px; font-size: clamp(2.5rem, 5vw, 4.8rem); font-weight: 69
 .race-pace-chart { width: 100%; height: 570px; background: linear-gradient(180deg, #fff, #fbfcfe); }
 .race-pace-panel { margin-top: 18px; }
 .pace-filter-switch { width: 248px; }
+.social-card-stage { position: fixed; top: 0; left: -20000px; width: 1600px; height: 900px; pointer-events: none; }
+.social-card { position: relative; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; gap: 15px; width: 1600px; height: 900px; overflow: hidden; padding: 34px 46px 27px; background:
+  linear-gradient(rgba(23,32,51,.028) 1px, transparent 1px),
+  linear-gradient(90deg, rgba(23,32,51,.028) 1px, transparent 1px),
+  radial-gradient(circle at 92% 0%, rgba(0,103,197,.14), transparent 430px),
+  #eef2f7;
+  background-size: 32px 32px, 32px 32px, auto, auto;
+  color: #172033;
+  font-family: var(--font-geist-sans), sans-serif;
+}
+.social-card::before { position: absolute; top: 0; right: 0; left: 0; height: 9px; background: linear-gradient(90deg, #d7263d 0 28%, #172033 28% 100%); content: ""; }
+.social-card-header { display: flex; align-items: center; justify-content: space-between; min-height: 45px; border-bottom: 1px solid #cbd3df; padding-bottom: 13px; }
+.social-card-brand { display: flex; align-items: center; gap: 13px; }
+.social-card-brand > span { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 9px; background: #d7263d; color: #fff; font: 850 .82rem/1 var(--font-geist-mono), monospace; transform: skewX(-7deg); }
+.social-card-brand > div { display: grid; gap: 3px; }
+.social-card-brand strong { font-size: 1rem; }
+.social-card-brand small { color: #667085; font: 700 .58rem/1 var(--font-geist-mono), monospace; letter-spacing: .12em; text-transform: uppercase; }
+.social-card-source { display: flex; align-items: center; gap: 8px; color: #536075; font: 720 .63rem/1 var(--font-geist-mono), monospace; letter-spacing: .08em; text-transform: uppercase; }
+.social-card-source svg { color: #00876a; }
+.social-card-heading { display: flex; align-items: end; justify-content: space-between; gap: 28px; }
+.social-card-heading > div { display: grid; gap: 5px; }
+.social-card-heading p { margin: 0; color: #c91932; font: 760 .66rem/1 var(--font-geist-mono), monospace; letter-spacing: .13em; text-transform: uppercase; }
+.social-card-heading h2 { margin: 0; font-size: 2.7rem; font-weight: 720; letter-spacing: -.055em; line-height: 1; }
+.social-card-heading > div > span { color: #5c677a; font-size: .88rem; }
+.social-card-heading > strong { max-width: 420px; color: #172033; font-size: 1.55rem; letter-spacing: -.035em; text-align: right; }
+.social-card-drivers { display: flex; flex-wrap: wrap; gap: 8px; min-height: 39px; }
+.social-card-drivers > span { display: grid; grid-template-columns: 7px auto; align-items: center; gap: 3px 8px; min-width: 178px; border: 1px solid #cbd3df; border-radius: 9px; padding: 7px 10px; background: rgba(255,255,255,.88); }
+.social-card-drivers i { grid-row: 1 / span 2; width: 7px; height: 27px; border-radius: 99px; background: var(--driver-color); }
+.social-card-drivers b { color: #172033; font: 820 .72rem/1 var(--font-geist-mono), monospace; }
+.social-card-drivers small { color: #687386; font: 650 .53rem/1.1 var(--font-geist-mono), monospace; }
+.social-card-chart { min-height: 0; overflow: hidden; border: 1px solid #c6cfdb; border-radius: 16px; background: #fff; box-shadow: 0 15px 38px rgba(38,54,79,.09); }
+.social-card-chart .telemetry-chart, .social-card-chart .race-pace-chart { width: 100% !important; height: 100% !important; min-height: 0; background: #fff; }
+.social-card-footer { display: flex; align-items: center; justify-content: space-between; padding: 0 3px; color: #687386; font: 680 .55rem/1 var(--font-geist-mono), monospace; letter-spacing: .06em; text-transform: uppercase; }
 .chart-loading { display: flex; align-items: center; justify-content: center; gap: 12px; height: 540px; color: #667085; font: .75rem/1 var(--font-geist-mono), monospace; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -284,6 +325,10 @@ footer { display: flex; justify-content: center; gap: 26px; padding-top: 28px; c
   .dashboard-shell { width: min(100% - 24px, 1480px); }
   .brand small { display: none; }
   .live-status span { display: none; }
+  .header-actions { gap: 7px; }
+  .social-export-button { padding-inline: 9px; }
+  .social-export-button span { font-size: .64rem; }
+  .social-export-button small { display: none; }
   .view-heading { display: block; padding-top: 36px; }
   .view-switch { width: 100%; }
   .freshness { width: fit-content; margin-top: 20px; }

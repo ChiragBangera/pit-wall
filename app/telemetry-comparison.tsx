@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, AlertCircle, Gauge, Plus, Radio, RotateCcw, Timer, X, Zap } from "lucide-react";
+import { Activity, AlertCircle, Gauge, ImageDown, Plus, Radio, RotateCcw, Timer, X, Zap } from "lucide-react";
 import {
   Select,
   SelectContent,
@@ -1151,6 +1151,87 @@ function Picker({
   );
 }
 
+function SocialShareCard({
+  captureRef,
+  chartMetric,
+  comparisons,
+  corners,
+  lapDistanceKm,
+  paceFilter,
+  racePaceDrivers,
+  sectorBoundaries,
+  selectedSession,
+  telemetry,
+  viewMode,
+}: {
+  captureRef: React.RefObject<HTMLDivElement | null>;
+  chartMetric: ChartMetric;
+  comparisons: Comparison[];
+  corners: CornerMarker[];
+  lapDistanceKm: number;
+  paceFilter: RacePaceFilter;
+  racePaceDrivers: RacePaceDriver[];
+  sectorBoundaries: number[];
+  selectedSession: Session | undefined;
+  telemetry: Record<string, TelemetrySample[]>;
+  viewMode: ViewMode;
+}) {
+  const title = viewMode === "pace"
+    ? "Lap-by-lap race pace"
+    : chartMetric === "speed"
+      ? "Full-lap speed comparison"
+      : "Throttle & braking comparison";
+  const subtitle = selectedSession
+    ? `${selectedSession.year} · ${selectedSession.country_name} · ${selectedSession.session_name}`
+    : "Formula 1 timing comparison";
+
+  return (
+    <div className="social-card-stage" aria-hidden="true">
+      <section className="social-card" ref={captureRef}>
+        <header className="social-card-header">
+          <div className="social-card-brand"><span>PP</span><div><strong>Pole Position</strong><small>Telemetry Lab</small></div></div>
+          <span className="social-card-source"><Radio size={15} /> Official timing archive</span>
+        </header>
+        <div className="social-card-heading">
+          <div>
+            <p>{viewMode === "pace" ? "Race pace analysis" : "Driver inputs analysis"}</p>
+            <h2>{title}</h2>
+            <span>{subtitle}</span>
+          </div>
+          <strong>{selectedSession?.circuit_short_name ?? "Formula 1"}</strong>
+        </div>
+        <div className="social-card-drivers">
+          {viewMode === "pace" ? racePaceDrivers.map((driver) => (
+            <span key={driver.acronym} style={{ "--driver-color": driver.color } as React.CSSProperties}>
+              <i /><b>{driver.acronym}</b><small>{driver.teamName}</small>
+            </span>
+          )) : comparisons.map((item) => (
+            <span key={item.key} style={{ "--driver-color": item.color } as React.CSSProperties}>
+              <i /><b>{item.driver.name_acronym}</b><small>{item.lap.qualifying_part ? `Q${item.lap.qualifying_part} · ` : ""}L{item.lap.lap_number} · {formatLap(item.lap.lap_duration)} · {item.lap.tyre_compound ?? "TYRE N/A"}</small>
+            </span>
+          ))}
+        </div>
+        <div className="social-card-chart">
+          {viewMode === "pace"
+            ? <RacePaceChart drivers={racePaceDrivers} filter={paceFilter} />
+            : <TelemetryChart
+                comparisons={comparisons}
+                telemetry={telemetry}
+                corners={corners}
+                metric={chartMetric}
+                sectorBoundaries={sectorBoundaries}
+                lapDistanceKm={lapDistanceKm}
+              />}
+        </div>
+        <footer className="social-card-footer">
+          <span>pole-position-f1.chiragfootball-bange.chatgpt.site</span>
+          <span>Team colours · selected laps · no stored data</span>
+        </footer>
+      </section>
+    </div>
+  );
+}
+
 export function TelemetryComparison() {
   const [season, setSeason] = useState(String(CURRENT_YEAR));
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -1166,11 +1247,13 @@ export function TelemetryComparison() {
   const [chartMetric, setChartMetric] = useState<ChartMetric>("inputs");
   const [viewMode, setViewMode] = useState<ViewMode>("telemetry");
   const [paceFilter, setPaceFilter] = useState<RacePaceFilter>("all");
+  const [shareStatus, setShareStatus] = useState<"idle" | "rendering" | "saved" | "error">("idle");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const initialQuery = useRef<URLSearchParams | null>(null);
   const selectionMemory = useRef<Selection[]>([]);
   const forceFastestOnNextSession = useRef(false);
+  const socialCardRef = useRef<HTMLDivElement>(null);
 
   const selectedSession = sessions.find((session) => String(session.session_key) === sessionKey);
   const comparisons = useMemo<Comparison[]>(() => {
@@ -1456,12 +1539,83 @@ export function TelemetryComparison() {
     resetToFastestForSessionChange();
     setSessionKey(nextSessionKey);
   };
+  const shareReady = viewMode === "pace" ? racePaceDrivers.length >= 2 : Boolean(telemetryReady);
+
+  useEffect(() => {
+    if (shareStatus !== "rendering") return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const node = socialCardRef.current;
+        if (!node || cancelled) return;
+        try {
+          for (let attempt = 0; attempt < 20; attempt += 1) {
+            const canvas = node.querySelector("canvas");
+            if (canvas?.width && canvas.height) break;
+            await new Promise((resolve) => window.setTimeout(resolve, 100));
+          }
+          const renderedChart = node.querySelector("canvas");
+          if (!renderedChart?.width || !renderedChart.height) throw new Error("Social chart did not finish rendering");
+          const { toPng } = await import("html-to-image");
+          const dataUrl = await toPng(node, {
+            backgroundColor: "#eef2f7",
+            cacheBust: true,
+            canvasHeight: 900,
+            canvasWidth: 1600,
+            height: 900,
+            pixelRatio: 1,
+            width: 1600,
+          });
+          if (cancelled) return;
+          const descriptor = [
+            "pole-position",
+            selectedSession?.year,
+            selectedSession?.circuit_short_name,
+            selectedSession?.session_name,
+            viewMode === "pace" ? "race-pace" : chartMetric,
+          ].filter(Boolean).join("-").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+          const link = document.createElement("a");
+          link.download = `${descriptor || "pole-position-comparison"}.png`;
+          link.href = dataUrl;
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setShareStatus("saved");
+        } catch {
+          if (!cancelled) setShareStatus("error");
+        }
+      })();
+    }, 800);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [shareStatus, selectedSession, viewMode, chartMetric]);
+
+  useEffect(() => {
+    if (shareStatus !== "saved" && shareStatus !== "error") return;
+    const timer = window.setTimeout(() => setShareStatus("idle"), 2600);
+    return () => window.clearTimeout(timer);
+  }, [shareStatus]);
 
   return (
     <main className="dashboard-shell">
       <header className="dashboard-header">
         <div className="brand"><span>PP</span><strong>Pole Position</strong><small>Telemetry Lab</small></div>
-        <div className="live-status"><Radio size={13} /><span>Finalised timing archive</span></div>
+        <div className="header-actions">
+          <div className="live-status"><Radio size={13} /><span>Finalised timing archive</span></div>
+          <button
+            type="button"
+            className="social-export-button"
+            disabled={!shareReady || shareStatus === "rendering"}
+            onClick={() => setShareStatus("rendering")}
+            title={shareReady ? "Download a 1600 × 900 social image" : "Wait for a complete comparison"}
+          >
+            <ImageDown size={16} />
+            <span>{shareStatus === "rendering" ? "Preparing image…" : shareStatus === "saved" ? "PNG saved" : shareStatus === "error" ? "Try again" : "Social image"}</span>
+            <small>1600 × 900</small>
+          </button>
+        </div>
       </header>
 
       <section className="view-heading">
@@ -1669,6 +1823,19 @@ export function TelemetryComparison() {
       </>}
 
       <footer><span>Formula 1 timing archive</span><span>Actual tyre-stint feed</span><span>No stored data</span></footer>
+      {shareStatus === "rendering" ? <SocialShareCard
+        captureRef={socialCardRef}
+        chartMetric={chartMetric}
+        comparisons={comparisons}
+        corners={corners}
+        lapDistanceKm={lapDistanceKm}
+        paceFilter={paceFilter}
+        racePaceDrivers={racePaceDrivers}
+        sectorBoundaries={sectorBoundaries}
+        selectedSession={selectedSession}
+        telemetry={telemetry}
+        viewMode={viewMode}
+      /> : null}
     </main>
   );
 }

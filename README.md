@@ -13,6 +13,11 @@ official timeline, with neutralised and pit-cycle laps highlighted. The
 optional pace-laps mode removes official yellow, safety-car, VSC, pit, and
 tyre-change boundary laps while retaining gaps in each trace.
 
+Every complete comparison can be exported as a branded 1600×900 PNG for social
+media. The generated card includes the active chart, session context, selected
+drivers and laps, team colours, timing source, and dashboard URL without
+uploading or storing the image.
+
 Historical comparison is available for every finalized Formula 1 timing
 session from 2023 onward. Season, session, drivers, lap modes, and laps are
 encoded in the URL so a comparison can be refreshed or shared without saving
