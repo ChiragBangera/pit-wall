@@ -22,11 +22,12 @@ type RaceAccelerationResponse = RaceAccelerationResult & {
 };
 
 type Scope = "all" | "selected";
-type DisplayMode = "absolute" | "tyre_delta";
+type DisplayMode = "acceleration" | "time" | "tyre_delta";
 
 type DerivedLap = {
   compound: string | null;
   delta: number | null;
+  exitAcceleration: number | null;
   flagged: boolean;
   lapNumber: number;
   measurement: CornerExitMeasurement | undefined;
@@ -39,8 +40,10 @@ type DerivedDriver = {
   driver: Driver | undefined;
   driverNumber: number;
   laps: DerivedLap[];
+  measurementCount: number;
   median: number | null;
   slopePerTen: number | null;
+  trendSampleCount: number;
 };
 
 function teamColor(driver: Driver | undefined) {
@@ -107,15 +110,28 @@ function deriveDrivers(
       const baselineValues = run
         .filter((item) => !item.flagged && item.measurement?.status === "measured")
         .slice(0, 2)
-        .flatMap((item) => item.measurement?.time_to_100_s ?? []);
+        .flatMap((item) => {
+          const time = item.measurement?.time_to_100_s;
+          const apex = item.measurement?.apex_speed_kph;
+          return time && apex !== null && apex !== undefined && apex < 100
+            ? [(100 - apex) / time]
+            : [];
+        });
       const baseline = median(baselineValues);
       for (const item of run) {
         const raw = item.measurement?.status === "measured"
           ? item.measurement.time_to_100_s
           : null;
+        const apex = item.measurement?.apex_speed_kph;
+        const exitAcceleration = raw && apex !== null && apex !== undefined && apex < 100
+          ? (100 - apex) / raw
+          : null;
         derivedLaps.push({
           compound: item.lap.tyre_compound,
-          delta: raw !== null && baseline !== null ? raw - baseline : null,
+          delta: exitAcceleration !== null && baseline !== null && baseline > 0
+            ? ((exitAcceleration - baseline) / baseline) * 100
+            : null,
+          exitAcceleration,
           flagged: item.flagged,
           lapNumber: item.lap.lap_number,
           measurement: item.measurement,
@@ -142,14 +158,16 @@ function deriveDrivers(
 
     const cleanValues = derivedLaps
       .filter((lap) => !lap.flagged)
-      .flatMap((lap) => lap.raw ?? []);
+      .flatMap((lap) => lap.exitAcceleration ?? []);
     return {
       color: teamColor(drivers.find((driver) => driver.driver_number === result.driver_number)),
       driver: drivers.find((driver) => driver.driver_number === result.driver_number),
       driverNumber: result.driver_number,
       laps: derivedLaps,
+      measurementCount: cleanValues.length,
       median: median(cleanValues),
       slopePerTen,
+      trendSampleCount: trendPoints.length,
     };
   });
 }
@@ -176,7 +194,11 @@ function RaceAccelerationChart({
       chart = echarts.init(element, undefined, { renderer: "canvas" });
       const measuredValues = series.flatMap((driver) =>
         driver.laps.flatMap((lap) => {
-          const value = displayMode === "absolute" ? lap.raw : lap.delta;
+          const value = displayMode === "acceleration"
+            ? lap.exitAcceleration
+            : displayMode === "time"
+              ? lap.raw
+              : lap.delta;
           return value === null ? [] : [value];
         })
       );
@@ -206,20 +228,26 @@ function RaceAccelerationChart({
               const lap = item.laps.find((candidate) => candidate.lapNumber === lapNumber);
               const acronym = item.driver?.name_acronym ?? item.driverNumber;
               if (!lap) return `<span style="color:${item.color}">●</span> <strong>${acronym}</strong> <span style="float:right;margin-left:28px;color:#7a8495">NO LAP</span>`;
-              const value = displayMode === "absolute" ? lap.raw : lap.delta;
+              const value = displayMode === "acceleration"
+                ? lap.exitAcceleration
+                : displayMode === "time"
+                  ? lap.raw
+                  : lap.delta;
               const status = [
                 lap.flagged ? "PIT / NEUTRALISED" : null,
                 statusLabel(lap.measurement) || null,
               ].filter(Boolean).join(" · ");
               const valueLabel = value === null
                 ? "—"
-                : displayMode === "absolute"
+                : displayMode === "acceleration"
+                  ? `${value.toFixed(2)} kph/s`
+                  : displayMode === "time"
                   ? `${value.toFixed(3)}s`
-                  : `${value >= 0 ? "+" : ""}${value.toFixed(3)}s`;
+                  : `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`;
               return [
                 `<span style="color:${item.color}">●</span> <strong>${acronym}</strong>`,
                 `<strong style="float:right;margin-left:28px">${valueLabel}</strong>`,
-                `<br/><span style="margin-left:17px;color:#6b7586">${lap.compound ?? "TYRE N/A"} · apex ${lap.measurement?.apex_speed_kph?.toFixed(1) ?? "—"} kph</span>`,
+                `<br/><span style="margin-left:17px;color:#6b7586">${lap.compound ?? "TYRE N/A"} · apex ${lap.measurement?.apex_speed_kph?.toFixed(1) ?? "—"} kph · ${lap.raw?.toFixed(3) ?? "—"}s to 100</span>`,
                 status ? `<br/><span style="display:inline-block;margin:4px 0 0 17px;border-radius:4px;padding:3px 5px;background:#fff0d9;color:#8a4b08;font-weight:700">${status}</span>` : "",
               ].join("");
             });
@@ -246,26 +274,38 @@ function RaceAccelerationChart({
         },
         yAxis: {
           type: "value",
-          name: displayMode === "absolute" ? "APEX → 100 KPH" : "CHANGE VS TYRE-RUN START",
+          name: displayMode === "acceleration"
+            ? "EXIT ACCELERATION · KPH/S"
+            : displayMode === "time"
+              ? "APEX → 100 KPH"
+              : "CHANGE VS TYRE-RUN START",
           nameLocation: "middle",
           nameGap: 58,
-          min: measuredValues.length ? minValue - padding : undefined,
+          min: displayMode === "tyre_delta"
+            ? measuredValues.length ? minValue - padding : undefined
+            : 0,
           max: measuredValues.length ? maxValue + padding : undefined,
           nameTextStyle: { color: "#667085", fontFamily: "monospace", fontSize: 10, fontWeight: 700 },
           axisLabel: {
             color: "#5e697b",
             fontFamily: "monospace",
-            formatter: (value: number) => `${value > 0 && displayMode === "tyre_delta" ? "+" : ""}${value.toFixed(2)}s`,
+            formatter: (value: number) => displayMode === "acceleration"
+              ? `${value.toFixed(1)}`
+              : displayMode === "time"
+                ? `${value.toFixed(2)}s`
+                : `${value > 0 ? "+" : ""}${value.toFixed(1)}%`,
           },
           splitLine: { lineStyle: { color: "#dde3eb" } },
         },
         series: series.map((driver) => ({
           name: driver.driver?.name_acronym ?? String(driver.driverNumber),
-          type: "line",
-          connectNulls: false,
-          showSymbol: true,
+          type: "scatter",
           data: driver.laps.map((lap) => {
-            const value = displayMode === "absolute" ? lap.raw : lap.delta;
+            const value = displayMode === "acceleration"
+              ? lap.exitAcceleration
+              : displayMode === "time"
+                ? lap.raw
+                : lap.delta;
             return {
               value: [lap.lapNumber, value],
               symbol: lap.flagged ? "diamond" : "circle",
@@ -277,9 +317,8 @@ function RaceAccelerationChart({
               } : undefined,
             };
           }),
-          lineStyle: { color: driver.color, width: 2.25 },
           itemStyle: { color: "#fff", borderColor: driver.color, borderWidth: 2 },
-          emphasis: { focus: "series", lineStyle: { width: 4 } },
+          emphasis: { focus: "series", scale: 1.6 },
         })),
       });
     });
@@ -312,7 +351,7 @@ export function RaceAccelerationView({
   sessionName: string;
 }) {
   const [scope, setScope] = useState<Scope>("selected");
-  const [displayMode, setDisplayMode] = useState<DisplayMode>("absolute");
+  const [displayMode, setDisplayMode] = useState<DisplayMode>("acceleration");
   const [data, setData] = useState<RaceAccelerationResponse | null>(null);
   const [selectedCorner, setSelectedCorner] = useState("");
   const [loading, setLoading] = useState(false);
@@ -366,7 +405,7 @@ export function RaceAccelerationView({
     [data, drivers, selectedCorner],
   );
   const ranked = useMemo(
-    () => derived.filter((item) => item.median !== null).sort((a, b) => a.median! - b.median!),
+    () => derived.filter((item) => item.median !== null).sort((a, b) => b.median! - a.median!),
     [derived],
   );
   const trendRanked = useMemo(
@@ -413,9 +452,10 @@ export function RaceAccelerationView({
 
       <section className="chart-panel race-acceleration-panel">
         <div className="panel-heading">
-          <div><p className="eyebrow">Corner exit · Race evolution</p><h2>Minimum speed to 100 kph</h2></div>
+          <div><p className="eyebrow">Corner exit · Race evolution</p><h2>Exit acceleration to 100 kph</h2></div>
           <div className="metric-switch race-acceleration-mode" role="group" aria-label="Race acceleration chart metric">
-            <button className={displayMode === "absolute" ? "active" : ""} aria-pressed={displayMode === "absolute"} onClick={() => setDisplayMode("absolute")}>Actual time</button>
+            <button className={displayMode === "acceleration" ? "active" : ""} aria-pressed={displayMode === "acceleration"} onClick={() => setDisplayMode("acceleration")}>Exit acceleration</button>
+            <button className={displayMode === "time" ? "active" : ""} aria-pressed={displayMode === "time"} onClick={() => setDisplayMode("time")}>Time to 100</button>
             <button className={displayMode === "tyre_delta" ? "active" : ""} aria-pressed={displayMode === "tyre_delta"} onClick={() => setDisplayMode("tyre_delta")}>Tyre-run change</button>
           </div>
         </div>
@@ -447,30 +487,30 @@ export function RaceAccelerationView({
 
       <section className="race-acceleration-insights">
         <article>
-          <header><div><p className="eyebrow">Clean-lap comparison</p><h2>Typical exit response</h2></div><small>Median · lower is quicker</small></header>
+          <header><div><p className="eyebrow">Clean-lap comparison</p><h2>Typical exit acceleration</h2></div><small>Median · higher is stronger</small></header>
           <ol>
             {ranked.map((item, index) => <li style={{ "--driver-color": item.color } as React.CSSProperties} key={item.driverNumber}>
               <span>{index + 1}</span><i /><b>{item.driver?.name_acronym ?? item.driverNumber}</b>
-              <small>{item.driver?.team_name ?? "Team unavailable"}</small>
-              <strong>{item.median!.toFixed(3)}s</strong>
-              <em>{index === 0 || leaderMedian === null ? "BEST" : `+${(item.median! - leaderMedian).toFixed(3)}s`}</em>
+              <small>{item.driver?.team_name ?? "Team unavailable"} · {item.measurementCount} clean</small>
+              <strong>{item.median!.toFixed(2)} kph/s</strong>
+              <em>{index === 0 || leaderMedian === null ? "BEST" : `${((item.median! / leaderMedian - 1) * 100).toFixed(1)}%`}</em>
             </li>)}
           </ol>
         </article>
         <article>
-          <header><div><p className="eyebrow">Within tyre runs</p><h2>Observed change</h2></div><small>Sorted · seconds per 10 tyre laps</small></header>
+          <header><div><p className="eyebrow">Within tyre runs</p><h2>Observed change</h2></div><small>Sorted · percentage points per 10 tyre laps</small></header>
           <ol>
             {trendRanked.map((item, index) => <li style={{ "--driver-color": item.color } as React.CSSProperties} key={item.driverNumber}>
               <span>{index + 1}</span><i /><b>{item.driver?.name_acronym ?? item.driverNumber}</b>
-              <small>{item.slopePerTen! > 0.01 ? "Slower over run" : item.slopePerTen! < -0.01 ? "Quicker over run" : "Broadly stable"}</small>
-              <strong>{item.slopePerTen! >= 0 ? "+" : ""}{item.slopePerTen!.toFixed(3)}s</strong>
-              <em>{item.slopePerTen! > 0 ? "FADE" : "GAIN"}</em>
+              <small>{item.trendSampleCount} clean · {item.slopePerTen! < -0.1 ? "acceleration falling" : item.slopePerTen! > 0.1 ? "acceleration improving" : "broadly stable"}</small>
+              <strong>{item.slopePerTen! >= 0 ? "+" : ""}{item.slopePerTen!.toFixed(1)}%</strong>
+              <em>{item.slopePerTen! < 0 ? "FADE" : "GAIN"}</em>
             </li>)}
           </ol>
         </article>
       </section>
 
-      <p className="battle-definition race-acceleration-definition">“Tyre-run change” resets each continuous compound run against its first two clean measured laps, then estimates the within-run slope. Positive time means the same exit took longer. This is an observed performance trend, not a tyre-only claim: fuel burn, traffic, ERS deployment, driver inputs, weather, and track evolution can all change it.</p>
+      <p className="battle-definition race-acceleration-definition">Exit acceleration divides the measured speed gain by the time from that lap’s corner minimum to 100 kph, so laps with different apex speeds are not compared as if they started equally. “Tyre-run change” resets each continuous compound run against its first two clean measured laps; negative values mean acceleration weakened. Points are never joined across missing telemetry. This remains an observed performance trend, not a tyre-only claim: fuel burn, traffic, ERS deployment, driver inputs, weather, and track evolution can all change it.</p>
     </> : null}
   </div>;
 }

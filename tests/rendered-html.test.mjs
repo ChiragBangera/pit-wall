@@ -68,10 +68,12 @@ test("race acceleration preserves all laps and separates observed change from ty
     "utf8",
   );
   assert.match(source, /Every official timed lap remains in the timeline/);
-  assert.match(source, /Actual time/);
+  assert.match(source, /Exit acceleration/);
+  assert.match(source, /Time to 100/);
   assert.match(source, /Tyre-run change/);
   assert.match(source, /APEX ABOVE 100 KPH/);
   assert.match(source, /Pit and neutralised laps are flagged and kept visible/);
+  assert.match(source, /Points are never joined across missing telemetry/);
   assert.match(source, /not a tyre-only claim/);
 });
 

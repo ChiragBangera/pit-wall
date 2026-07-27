@@ -31,7 +31,7 @@ type AccelerationResponse = AccelerationAnalysisResult & {
 };
 
 type Scope = "all" | "selected";
-type AnalysisMode = "fastest" | "race";
+export type AnalysisMode = "fastest" | "race";
 
 const BAND_LABELS: Record<AccelerationBandKey, string> = {
   "0-100": "0–100",
@@ -211,22 +211,27 @@ function BandLeaderboard({
 
 export function AccelerationAnalysisView({
   active,
+  analysisMode,
   drivers,
+  onAnalysisModeChange,
   season,
   selectedLaps,
   sessionKey,
   sessionName,
+  selectLatestQualifyingSession,
   selectLatestRaceSession,
 }: {
   active: boolean;
+  analysisMode: AnalysisMode;
   drivers: Driver[];
+  onAnalysisModeChange: (mode: AnalysisMode) => void;
   season: string;
   selectedLaps: SelectedLap[];
   sessionKey: string;
   sessionName: string;
+  selectLatestQualifyingSession: () => void;
   selectLatestRaceSession: () => void;
 }) {
-  const [analysisMode, setAnalysisMode] = useState<AnalysisMode>("fastest");
   const [scope, setScope] = useState<Scope>("all");
   const [selectedBand, setSelectedBand] = useState<AccelerationBandKey>("100-200");
   const [data, setData] = useState<AccelerationResponse | null>(null);
@@ -236,7 +241,7 @@ export function AccelerationAnalysisView({
 
   useEffect(() => {
     if (!active || analysisMode !== "fastest" || !season || !sessionKey || (scope === "selected" && selectedLaps.length < 2)) return;
-    let cancelled = false;
+    const controller = new AbortController();
     const load = async () => {
       setLoading(true);
       setError("");
@@ -249,27 +254,27 @@ export function AccelerationAnalysisView({
         const response = await fetch(`/api/f1-archive/acceleration?${params}`, {
           cache: "no-store",
           headers: { "Cache-Control": "no-cache" },
+          signal: controller.signal,
         });
         const payload = await response.json() as {
           data?: AccelerationResponse;
           error?: string;
         };
         if (!response.ok || !payload.data) throw new Error(payload.error ?? `Request failed (${response.status})`);
-        if (cancelled) return;
         setData(payload.data);
         const bestCorner = [...payload.data.corners].sort((a, b) => b.coverage - a.coverage)[0];
         setSelectedCorner(bestCorner ? `${bestCorner.number}${bestCorner.letter}` : "");
       } catch (cause) {
-        if (!cancelled) {
+        if ((cause as Error).name !== "AbortError") {
           setData(null);
           setError(cause instanceof Error ? cause.message : "Could not build acceleration analysis");
         }
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
     void load();
-    return () => { cancelled = true; };
+    return () => controller.abort();
   }, [active, analysisMode, scope, season, selectedLaps, sessionKey]);
 
   const selectedCornerResult = data?.corners.find((corner) =>
@@ -299,12 +304,19 @@ export function AccelerationAnalysisView({
           : "Follow each driver’s minimum-speed-to-100 kph response at the same corner across the whole race."}</p>
       </div>
       <div className="acceleration-scope-switch" role="group" aria-label="Acceleration workspace mode">
-        <button className={analysisMode === "fastest" ? "active" : ""} aria-pressed={analysisMode === "fastest"} onClick={() => setAnalysisMode("fastest")}><Zap size={15} />Fastest laps</button>
+        <button
+          className={analysisMode === "fastest" ? "active" : ""}
+          aria-pressed={analysisMode === "fastest"}
+          onClick={() => {
+            onAnalysisModeChange("fastest");
+            if (/^(race|sprint)$/i.test(sessionName.trim())) selectLatestQualifyingSession();
+          }}
+        ><Zap size={15} />Fastest laps</button>
         <button
           className={analysisMode === "race" ? "active" : ""}
           aria-pressed={analysisMode === "race"}
           onClick={() => {
-            setAnalysisMode("race");
+            onAnalysisModeChange("race");
             if (!/^(race|sprint)$/i.test(sessionName.trim())) selectLatestRaceSession();
           }}
         ><Flag size={15} />Race evolution</button>
