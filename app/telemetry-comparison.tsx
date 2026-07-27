@@ -94,10 +94,11 @@ type CircuitDominance = {
 };
 
 const COMPARISON_COLORS = ["#d7263d", "#0067c5", "#7a3cff", "#00876a"];
-const CURRENT_YEAR = new Date().getUTCFullYear();
+const DEFAULT_CURRENT_YEAR = 2026;
+const MINIMUM_ARCHIVE_YEAR = 2023;
 const AVAILABLE_SEASONS = Array.from(
-  { length: CURRENT_YEAR - 2023 + 1 },
-  (_, index) => String(CURRENT_YEAR - index),
+  { length: DEFAULT_CURRENT_YEAR - MINIMUM_ARCHIVE_YEAR + 1 },
+  (_, index) => String(DEFAULT_CURRENT_YEAR - index),
 );
 const MAX_DRIVERS = 4;
 const BRAKE_TIE_METRES = 0.5;
@@ -1234,7 +1235,7 @@ function SocialShareCard({
 }
 
 export function TelemetryComparison() {
-  const [season, setSeason] = useState(String(CURRENT_YEAR));
+  const [season, setSeason] = useState(String(DEFAULT_CURRENT_YEAR));
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionKey, setSessionKey] = useState("");
   const [drivers, setDrivers] = useState<Driver[]>([]);
