@@ -46,10 +46,6 @@ function lapLabel(result: AccelerationDriverResult) {
   return `${result.qualifying_part ? `Q${result.qualifying_part} · ` : ""}L${result.lap_number}`;
 }
 
-function formatAcceleration(value: number | null) {
-  return value === null ? "Not measured" : `${value.toFixed(3)}s`;
-}
-
 function getDriver(drivers: Driver[], number: number) {
   return drivers.find((driver) => driver.driver_number === number);
 }
@@ -237,6 +233,7 @@ export function AccelerationAnalysisView({
     const load = async () => {
       setLoading(true);
       setError("");
+      setData(null);
       try {
         const params = new URLSearchParams({ year: season, session_key: sessionKey });
         if (scope === "selected") {
@@ -274,6 +271,14 @@ export function AccelerationAnalysisView({
   const bestCoverage = data?.corners.reduce((best, corner) => Math.max(best, corner.coverage), 0) ?? 0;
   const qualityPassed = data?.drivers.filter((driver) => driver.quality.score >= 90).length ?? 0;
   const isolatedSpans = data?.drivers.filter((driver) => driver.quality.degraded_segments > 0).length ?? 0;
+  const lapBandCoverage = data
+    ? Math.max(...(["100-200", "200-300"] as AccelerationBandKey[]).map((band) =>
+      data.drivers.filter((driver) => bandResult(driver, band)?.time_s !== null).length
+    ))
+    : 0;
+  const limitedCoverage = data
+    ? lapBandCoverage < Math.max(2, Math.ceil(data.selected_driver_count / 2))
+    : false;
   const rankedCornerEntries = selectedCornerResult?.entries ?? [];
   const cornerLeader = rankedCornerEntries[0];
 
@@ -296,11 +301,18 @@ export function AccelerationAnalysisView({
     {loading && !data ? <section className="chart-panel"><div className="chart-loading"><RotateCcw className="spin" /><span>Validating every acceleration event…</span></div></section> : null}
 
     {data ? <>
+      {limitedCoverage ? <section className="message-card acceleration-source-warning">
+        <AlertCircle />
+        <div>
+          <strong>Limited speed-channel coverage in this session</strong>
+          <p>Only {lapBandCoverage} of {data.selected_driver_count} fastest laps contain a complete reliable 100–200 or 200–300 kph run. Missing drivers are not estimated or filled in. Qualifying normally provides the cleanest all-driver comparison, or you can select exact laps above.</p>
+        </div>
+      </section> : null}
       <section className="acceleration-summary-strip">
         <div><Users size={17} /><span>Drivers analysed</span><strong>{data.selected_driver_count}</strong><small>{scope === "all" ? "Fastest session laps" : "Exact selected laps"}</small></div>
           <div><ShieldCheck size={17} /><span>Quality threshold</span><strong>{qualityPassed}/{data.selected_driver_count}</strong><small>{isolatedSpans ? `${isolatedSpans} had isolated spans excluded` : "No degraded spans detected"}</small></div>
         <div><Gauge size={17} /><span>Best corner coverage</span><strong>{bestCoverage}/{data.selected_driver_count}</strong><small>Drivers with the same complete exit band</small></div>
-        <div><Timer size={17} /><span>Crossing method</span><strong>Interpolated</strong><small>Between adjacent verified samples</small></div>
+        <div><Timer size={17} /><span>Crossing method</span><strong>Estimated</strong><small>Interpolated between verified speed samples</small></div>
       </section>
 
       <section className="acceleration-band-grid" aria-label="Acceleration band leaders">

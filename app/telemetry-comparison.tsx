@@ -1255,6 +1255,7 @@ export function TelemetryComparison() {
   const selectionMemory = useRef<Selection[]>([]);
   const forceFastestOnNextSession = useRef(false);
   const socialCardRef = useRef<HTMLDivElement>(null);
+  const viewModeRef = useRef<ViewMode>(viewMode);
 
   const selectedSession = sessions.find((session) => String(session.session_key) === sessionKey);
   const comparisons = useMemo<Comparison[]>(() => {
@@ -1289,6 +1290,10 @@ export function TelemetryComparison() {
   }, []);
 
   useEffect(() => {
+    viewModeRef.current = viewMode;
+  }, [viewMode]);
+
+  useEffect(() => {
     if (selections.length) selectionMemory.current = selections;
   }, [selections]);
 
@@ -1303,7 +1308,11 @@ export function TelemetryComparison() {
         if (cancelled) return;
         setSessions(response.data);
         const requested = forceFastestOnNextSession.current ? null : initialQuery.current?.get("session");
-        const next = response.data.find((session) => String(session.session_key) === requested) ?? response.data[0];
+        const requestedSession = response.data.find((session) => String(session.session_key) === requested);
+        const accelerationDefault = viewModeRef.current === "acceleration"
+          ? response.data.find((session) => /qualifying/i.test(session.session_name))
+          : undefined;
+        const next = requestedSession ?? accelerationDefault ?? response.data[0];
         setSessionKey(next ? String(next.session_key) : "");
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not load sessions");
@@ -1544,6 +1553,11 @@ export function TelemetryComparison() {
   const shareReady = viewMode === "pace"
     ? racePaceDrivers.length >= 2
     : viewMode === "telemetry" && Boolean(telemetryReady);
+  const loadingMessage = !sessions.length
+    ? `Loading ${season} completed sessions from the official F1 archive. The first request can take up to 30 seconds.`
+    : !drivers.length
+      ? `Preparing ${selectedSession?.location ?? "the selected session"} timing, drivers and laps…`
+      : "Preparing the selected comparison…";
 
   useEffect(() => {
     if (shareStatus !== "rendering") return;
@@ -1660,6 +1674,11 @@ export function TelemetryComparison() {
         <Picker label="Completed session" value={sessionKey} options={sessions.map((session) => ({ value: String(session.session_key), label: formatSession(session) }))} onChange={changeSession} disabled={!sessions.length} />
         <div className="session-detail"><span>{selectedSession?.country_name ?? "Select a session"}</span><strong>{selectedSession?.circuit_short_name ?? "Circuit"}</strong><small>{selectedSession?.session_name ?? "—"}</small></div>
       </section>
+
+      {loading ? <section className="archive-loading-banner" role="status" aria-live="polite">
+        <RotateCcw className="spin" size={18} />
+        <div><strong>Loading official timing data</strong><p>{loadingMessage}</p></div>
+      </section> : null}
 
       <section className="comparison-builder">
         <div className="section-heading">

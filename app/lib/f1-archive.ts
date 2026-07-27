@@ -105,11 +105,12 @@ function archiveUrl(path: string) {
 }
 
 async function fetchArchiveText(path: string) {
+  const cacheTtl = path.endsWith("Index.json") ? 60 : 900;
   const response = await fetch(archiveUrl(path), {
-    cache: "no-store",
     headers: { accept: "application/json, text/plain, */*" },
     signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+    cf: { cacheEverything: true, cacheTtl },
+  } as RequestInit & { cf: { cacheEverything: boolean; cacheTtl: number } });
   if (!response.ok) {
     throw new UpstreamError(
       `Formula 1 timing archive returned ${response.status}`,

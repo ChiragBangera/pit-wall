@@ -118,20 +118,27 @@ function pairQuality(samples: AccelerationSample[]): PairQuality {
     const after = samples[index + 1];
     const elapsed = after.elapsed - before.elapsed;
     const acceleration = elapsed > 0 ? ((after.speed - before.speed) / 3.6) / elapsed : Number.NaN;
+    // Speed and timing are the only channels required to measure a speed-band
+    // crossing. The F1 broadcast stream uses 104 as an "unavailable" sentinel
+    // for throttle and brake, particularly during races; rejecting the speed
+    // sample with those auxiliary channels would discard otherwise valid data.
     const channelsValid = [before, after].every((sample) =>
       Number.isFinite(sample.elapsed)
-      && Number.isFinite(sample.progress)
-      && sample.progress >= 0 && sample.progress <= 1
       && sample.speed >= 0 && sample.speed <= 390
-      && sample.rpm >= 0 && sample.rpm <= 20_000
-      && sample.gear >= 0 && sample.gear <= 9
-      && sample.throttle >= 0 && sample.throttle <= 100
-      && (sample.brake === 0 || sample.brake === 100)
     );
-    const cadenceValid = elapsed > 0 && elapsed <= 0.9;
+    const auxiliaryUnavailable = [before, after].some((sample) =>
+      !Number.isFinite(sample.progress)
+      || sample.progress < 0 || sample.progress > 1
+      || sample.rpm < 0 || sample.rpm > 20_000
+      || sample.gear < 0 || sample.gear > 9
+      || sample.throttle < 0 || sample.throttle > 100
+      || (sample.brake !== 0 && sample.brake !== 100)
+    );
+    const cadenceValid = elapsed > 0 && elapsed <= 1.25;
     const dynamicsValid = Number.isFinite(acceleration) && acceleration <= 32 && acceleration >= -78;
     valid[index] = channelsValid && cadenceValid && dynamicsValid;
-    if (!channelsValid) reasons.add("invalid broadcast channel values");
+    if (!channelsValid) reasons.add("invalid speed or position values");
+    if (auxiliaryUnavailable) reasons.add("auxiliary position or pedal channels unavailable");
     if (!cadenceValid) reasons.add("telemetry timing gaps");
     if (!dynamicsValid) reasons.add("physically impossible speed changes");
 
@@ -151,7 +158,7 @@ function pairQuality(samples: AccelerationSample[]): PairQuality {
     const end = index - 1;
     if (
       end > runStart
-      && samples[end].elapsed - samples[runStart].elapsed >= 0.8
+      && samples[end].elapsed - samples[runStart].elapsed >= 2
       && samples[runStart].speed > 30
     ) {
       for (let pair = runStart; pair < end; pair += 1) valid[pair] = false;
@@ -183,8 +190,8 @@ function bandEvents(
     );
     const pairUsable = quality.valid[index]
       && inWindow
-      && before.brake === 0
-      && after.brake === 0;
+      && before.brake !== 100
+      && after.brake !== 100;
 
     if (!pairUsable) {
       active = null;

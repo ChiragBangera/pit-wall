@@ -28,6 +28,8 @@ test("server-renders the telemetry comparison view", async () => {
   assert.match(html, /Social image/);
   assert.match(html, /1600 × 900/);
   assert.match(html, /Finalised timing archive/);
+  assert.match(html, /Loading official timing data/);
+  assert.match(html, /first request can take up to 30 seconds/i);
   assert.match(html, /Season/);
   assert.match(html, /Formula 1 timing archive/);
   assert.match(html, /Actual tyre-stint feed/);
@@ -56,6 +58,19 @@ test("acceleration analysis exposes all-lap scopes and validated speed bands", a
   assert.match(source, /200–300/);
   assert.match(source, /complete, uninterrupted/);
   assert.match(source, /Flying laps do not start from standstill/);
+  assert.match(source, /Limited speed-channel coverage/);
+  assert.match(source, /Missing drivers are not estimated or filled in/);
+});
+
+test("repository includes a one-command first run", async () => {
+  const packageJson = JSON.parse(await readFile(
+    new URL("../package.json", import.meta.url),
+    "utf8",
+  ));
+  const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
+  assert.equal(packageJson.scripts.setup, "npm install && npm run dev");
+  assert.match(readme, /npm run setup/);
+  assert.match(readme, /No database, API account, or environment file is\s+required/);
 });
 
 test("race pace defaults to the complete lap timeline", async () => {

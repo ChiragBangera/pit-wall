@@ -95,6 +95,9 @@ h1 { margin-bottom: 13px; font-size: clamp(2.5rem, 5vw, 4.8rem); font-weight: 69
 .freshness svg { color: #00876a; }
 
 .session-bar { display: grid; grid-template-columns: 150px minmax(360px, 1fr) minmax(230px, .55fr); align-items: end; gap: 14px; border: 1px solid #cfd6e1; border-radius: 16px; padding: 16px; background: rgba(255,255,255,.9); box-shadow: 0 12px 34px rgba(38,54,79,.07); }
+.archive-loading-banner { display: flex; align-items: center; gap: 12px; margin-top: 12px; border: 1px solid #b8c8df; border-radius: 12px; padding: 13px 16px; color: #31547f; background: #edf5ff; }
+.archive-loading-banner strong { color: #17345a; font-size: .8rem; }
+.archive-loading-banner p { margin: 3px 0 0; color: #526982; font-size: .72rem; }
 .session-detail { min-height: 47px; display: grid; grid-template-columns: 1fr auto; align-content: center; gap: 3px 18px; border-left: 3px solid #172033; padding: 4px 4px 4px 14px; }
 .session-detail span { color: #6b7586; font-size: .7rem; }
 .session-detail strong { grid-row: 2; font-size: .93rem; }
@@ -366,6 +369,8 @@ h1 { margin-bottom: 13px; font-size: clamp(2.5rem, 5vw, 4.8rem); font-weight: 69
 .message-card { display: flex; align-items: center; gap: 14px; margin: 18px 24px; border: 1px solid #ccd4df; border-radius: 11px; padding: 18px; color: #596477; background: #fff; }
 .message-card strong { color: #172033; font-size: .84rem; }
 .message-card p { margin: 5px 0 0; font-size: .74rem; }
+.acceleration-source-warning { margin: 0; border-color: #e0b564; color: #7b5412; background: #fff9eb; }
+.acceleration-source-warning strong { color: #6a4608; }
 .error-card { border-color: rgba(201,25,50,.42); background: #fff7f8; }
 .error-card svg { color: #c91932; }
 footer { display: flex; justify-content: center; gap: 26px; padding-top: 28px; color: #687386; font: .61rem/1 var(--font-geist-mono), monospace; text-transform: uppercase; letter-spacing: .08em; }
