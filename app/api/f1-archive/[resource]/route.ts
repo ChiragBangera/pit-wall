@@ -1,5 +1,6 @@
 import {
   fetchHistoricalAccelerationAnalysis,
+  fetchHistoricalRaceAcceleration,
   fetchHistoricalSessionData,
   fetchHistoricalSessions,
   fetchHistoricalTelemetry,
@@ -29,6 +30,16 @@ function accelerationSelections(params: URLSearchParams) {
     selections.push({ driverNumber: driver, lapNumber: lap });
   }
   return selections.slice(0, 22);
+}
+
+function driverNumbers(params: URLSearchParams) {
+  const encoded = params.get("driver_numbers");
+  if (!encoded) return [];
+  const numbers = encoded.split(",").map(Number);
+  if (numbers.some((number) => !Number.isInteger(number))) {
+    throw new UpstreamError("Invalid race acceleration driver selection", 400, "f1-archive");
+  }
+  return [...new Set(numbers)].slice(0, 22);
 }
 
 export async function GET(
@@ -66,6 +77,16 @@ export async function GET(
           year,
           integer(search, "session_key"),
           accelerationSelections(search),
+        ),
+        "f1-archive",
+      );
+    }
+    if (resource === "race-acceleration") {
+      return gatewayResponse(
+        await fetchHistoricalRaceAcceleration(
+          year,
+          integer(search, "session_key"),
+          driverNumbers(search),
         ),
         "f1-archive",
       );

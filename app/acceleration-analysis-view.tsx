@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Gauge, RotateCcw, ShieldCheck, Timer, Users, Zap } from "lucide-react";
+import { AlertCircle, CheckCircle2, Flag, Gauge, RotateCcw, ShieldCheck, Timer, Users, Zap } from "lucide-react";
 import type {
   AccelerationAnalysisResult,
   AccelerationBandKey,
   AccelerationDriverResult,
 } from "./lib/acceleration-analysis";
+import { RaceAccelerationView } from "./race-acceleration-view";
 
 type Driver = {
   driver_number: number;
@@ -30,6 +31,7 @@ type AccelerationResponse = AccelerationAnalysisResult & {
 };
 
 type Scope = "all" | "selected";
+type AnalysisMode = "fastest" | "race";
 
 const BAND_LABELS: Record<AccelerationBandKey, string> = {
   "0-100": "0–100",
@@ -213,13 +215,18 @@ export function AccelerationAnalysisView({
   season,
   selectedLaps,
   sessionKey,
+  sessionName,
+  selectLatestRaceSession,
 }: {
   active: boolean;
   drivers: Driver[];
   season: string;
   selectedLaps: SelectedLap[];
   sessionKey: string;
+  sessionName: string;
+  selectLatestRaceSession: () => void;
 }) {
+  const [analysisMode, setAnalysisMode] = useState<AnalysisMode>("fastest");
   const [scope, setScope] = useState<Scope>("all");
   const [selectedBand, setSelectedBand] = useState<AccelerationBandKey>("100-200");
   const [data, setData] = useState<AccelerationResponse | null>(null);
@@ -228,7 +235,7 @@ export function AccelerationAnalysisView({
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!active || !season || !sessionKey || (scope === "selected" && selectedLaps.length < 2)) return;
+    if (!active || analysisMode !== "fastest" || !season || !sessionKey || (scope === "selected" && selectedLaps.length < 2)) return;
     let cancelled = false;
     const load = async () => {
       setLoading(true);
@@ -263,7 +270,7 @@ export function AccelerationAnalysisView({
     };
     void load();
     return () => { cancelled = true; };
-  }, [active, scope, season, selectedLaps, sessionKey]);
+  }, [active, analysisMode, scope, season, selectedLaps, sessionKey]);
 
   const selectedCornerResult = data?.corners.find((corner) =>
     `${corner.number}${corner.letter}` === selectedCorner
@@ -283,6 +290,35 @@ export function AccelerationAnalysisView({
   const cornerLeader = rankedCornerEntries[0];
 
   return <div className="acceleration-view">
+    <section className="acceleration-analysis-mode">
+      <div>
+        <p className="eyebrow">Acceleration workspace</p>
+        <h2>{analysisMode === "fastest" ? "Fastest-lap comparison" : "Race-lap evolution"}</h2>
+        <p>{analysisMode === "fastest"
+          ? "Compare verified speed bands and corner exits on exact laps or every driver’s session best."
+          : "Follow each driver’s minimum-speed-to-100 kph response at the same corner across the whole race."}</p>
+      </div>
+      <div className="acceleration-scope-switch" role="group" aria-label="Acceleration workspace mode">
+        <button className={analysisMode === "fastest" ? "active" : ""} aria-pressed={analysisMode === "fastest"} onClick={() => setAnalysisMode("fastest")}><Zap size={15} />Fastest laps</button>
+        <button
+          className={analysisMode === "race" ? "active" : ""}
+          aria-pressed={analysisMode === "race"}
+          onClick={() => {
+            setAnalysisMode("race");
+            if (!/^(race|sprint)$/i.test(sessionName.trim())) selectLatestRaceSession();
+          }}
+        ><Flag size={15} />Race evolution</button>
+      </div>
+    </section>
+
+    {analysisMode === "race" ? <RaceAccelerationView
+      active={active && analysisMode === "race"}
+      drivers={drivers}
+      season={season}
+      selectedDriverNumbers={selectedLaps.map((item) => item.driver.driver_number)}
+      sessionKey={sessionKey}
+      sessionName={sessionName}
+    /> : <>
     <section className="acceleration-scope-card">
       <div>
         <p className="eyebrow">Analysis population</p>
@@ -377,5 +413,6 @@ export function AccelerationAnalysisView({
         <p className="battle-definition">Corner timing begins only after the slowest point inside that turn’s physical window. A driver is ranked only if they cross both ends of the selected speed band before the next corner window, without braking or entering a degraded telemetry span. Coverage is always shown so a partial field is never presented as an all-driver result.</p>
       </section>
     </> : null}
+    </>}
   </div>;
 }

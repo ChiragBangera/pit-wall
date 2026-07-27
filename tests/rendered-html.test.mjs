@@ -62,6 +62,19 @@ test("acceleration analysis exposes all-lap scopes and validated speed bands", a
   assert.match(source, /Missing drivers are not estimated or filled in/);
 });
 
+test("race acceleration preserves all laps and separates observed change from tyre claims", async () => {
+  const source = await readFile(
+    new URL("../app/race-acceleration-view.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /Every official timed lap remains in the timeline/);
+  assert.match(source, /Actual time/);
+  assert.match(source, /Tyre-run change/);
+  assert.match(source, /APEX ABOVE 100 KPH/);
+  assert.match(source, /Pit and neutralised laps are flagged and kept visible/);
+  assert.match(source, /not a tyre-only claim/);
+});
+
 test("repository includes a one-command first run", async () => {
   const packageJson = JSON.parse(await readFile(
     new URL("../package.json", import.meta.url),

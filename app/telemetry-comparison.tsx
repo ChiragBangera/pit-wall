@@ -1772,7 +1772,12 @@ export function TelemetryComparison() {
         drivers={drivers}
         season={season}
         selectedLaps={accelerationSelectedLaps}
+        selectLatestRaceSession={() => {
+          const race = sessions.find((session) => /^(race|sprint)$/i.test(session.session_name.trim()));
+          if (race) changeSession(String(race.session_key));
+        }}
         sessionKey={sessionKey}
+        sessionName={selectedSession?.session_name ?? ""}
       /> : <>
       <section className="chart-panel">
         <div className="panel-heading">
