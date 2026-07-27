@@ -14,6 +14,7 @@ import {
   type RacePaceDriver,
   type RacePaceFilter,
 } from "./race-pace-chart";
+import { AccelerationAnalysisView } from "./acceleration-analysis-view";
 
 type Envelope<T> = { source: string; fetchedAt: string; data: T };
 type Session = {
@@ -79,7 +80,7 @@ type CornerBattle = {
 };
 type InputTotals = { brake: number; throttle: number };
 type ChartMetric = "inputs" | "speed";
-type ViewMode = "telemetry" | "pace";
+type ViewMode = "telemetry" | "pace" | "acceleration";
 type SectorSummary = { boundary: number | null; number: number; times: Array<number | null> };
 type CircuitPoint = [number, number];
 type DominanceOwner = number | "tie" | "unavailable";
@@ -1283,6 +1284,7 @@ export function TelemetryComparison() {
     if (requestedSeason && AVAILABLE_SEASONS.includes(requestedSeason)) setSeason(requestedSeason);
     if (initialQuery.current.get("metric") === "speed") setChartMetric("speed");
     if (initialQuery.current.get("view") === "pace") setViewMode("pace");
+    if (initialQuery.current.get("view") === "acceleration") setViewMode("acceleration");
     if (initialQuery.current.get("pace") === "clean") setPaceFilter("clean");
   }, []);
 
@@ -1539,7 +1541,9 @@ export function TelemetryComparison() {
     resetToFastestForSessionChange();
     setSessionKey(nextSessionKey);
   };
-  const shareReady = viewMode === "pace" ? racePaceDrivers.length >= 2 : Boolean(telemetryReady);
+  const shareReady = viewMode === "pace"
+    ? racePaceDrivers.length >= 2
+    : viewMode === "telemetry" && Boolean(telemetryReady);
 
   useEffect(() => {
     if (shareStatus !== "rendering") return;
@@ -1620,11 +1624,21 @@ export function TelemetryComparison() {
 
       <section className="view-heading">
         <div>
-          <p className="eyebrow">{viewMode === "pace" ? "Race pace · Lap-by-lap analysis" : "Driver inputs · Multi-lap analysis"}</p>
-          <h1>{viewMode === "pace" ? "Lap-by-lap race pace" : "Throttle & braking comparison"}</h1>
+          <p className="eyebrow">{viewMode === "pace"
+            ? "Race pace · Lap-by-lap analysis"
+            : viewMode === "acceleration"
+              ? "Acceleration · Lap and corner analysis"
+              : "Driver inputs · Multi-lap analysis"}</p>
+          <h1>{viewMode === "pace"
+            ? "Lap-by-lap race pace"
+            : viewMode === "acceleration"
+              ? "Acceleration analysis"
+              : "Throttle & braking comparison"}</h1>
           <p>{viewMode === "pace"
             ? "Compare every timed lap for the selected drivers, with tyre and pit-cycle context."
-            : "Layer up to four drivers, choose a specific lap or each driver's session best, and compare inputs with tyre context."}</p>
+            : viewMode === "acceleration"
+              ? "Rank verified 0–100, 100–200 and 200–300 kph runs across exact laps, every driver's session best, and individual corner exits."
+              : "Layer up to four drivers, choose a specific lap or each driver's session best, and compare inputs with tyre context."}</p>
         </div>
         <div className="freshness"><Activity size={16} /><span>{fetchedAt ? `Updated ${new Date(fetchedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Waiting for telemetry"}</span></div>
       </section>
@@ -1635,6 +1649,9 @@ export function TelemetryComparison() {
         </button>
         <button type="button" className={viewMode === "pace" ? "active" : ""} aria-current={viewMode === "pace" ? "page" : undefined} onClick={() => setViewMode("pace")}>
           <span>Race pace</span><small>Lap time by lap number</small>
+        </button>
+        <button type="button" className={viewMode === "acceleration" ? "active" : ""} aria-current={viewMode === "acceleration" ? "page" : undefined} onClick={() => setViewMode("acceleration")}>
+          <span>Acceleration</span><small>Speed bands and corner exits</small>
         </button>
       </nav>
 
@@ -1662,14 +1679,14 @@ export function TelemetryComparison() {
               <article className="driver-card" style={{ "--driver-color": color, "--driver-ink": driverColorInk(color) } as React.CSSProperties} key={`${index}-${selection.driverNumber}`}>
                 <div className="driver-card-top"><span className="driver-index">{index + 1}</span><strong>{driver?.name_acronym ?? "Driver"}</strong>{selections.length > 2 ? <button className="icon-button" onClick={() => setSelections((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove ${driver?.full_name ?? "driver"}`}><X size={15} /></button> : null}</div>
                 <Picker label="Driver" value={selection.driverNumber} options={options.map((item) => ({ value: String(item.driver_number), label: `${item.name_acronym} · ${item.team_name}` }))} onChange={(driverNumber) => updateSelection(index, { driverNumber, lapMode: "fastest", lapNumber: "" })} />
-                {viewMode === "telemetry" ? <>
+                {viewMode !== "pace" ? <>
                   <div className="lap-mode" aria-label={`Lap choice for ${driver?.name_acronym ?? "driver"}`}>
                     <button className={selection.lapMode === "fastest" ? "active" : ""} onClick={() => updateSelection(index, { lapMode: "fastest" })}><Zap size={14} />Session fastest</button>
                     <button className={selection.lapMode === "specific" ? "active" : ""} onClick={() => updateSelection(index, { lapMode: "specific", lapNumber: selection.lapNumber || String(fastestDriverLap(laps, selection.driverNumber)?.lap_number ?? "") })}><Timer size={14} />Choose lap</button>
                   </div>
                   {selection.lapMode === "specific" ? <Picker label="Selected lap" value={selection.lapNumber} options={driverLaps(laps, selection.driverNumber).map((lap) => ({ value: String(lap.lap_number), label: formatLapOption(lap) }))} onChange={(lapNumber) => updateSelection(index, { lapNumber })} /> : null}
                   <div className="driver-result"><div><span>{comparison ? `${comparison.lap.qualifying_part ? `Q${comparison.lap.qualifying_part} · ` : ""}Lap ${comparison.lap.lap_number}` : "—"}</span><strong>{comparison ? formatLap(comparison.lap.lap_duration) : "No lap"}</strong></div><TyreBadge compound={comparison?.lap.tyre_compound ?? null} /></div>
-                  <div className="driver-usage" aria-label={`${driver?.name_acronym ?? "Driver"} lap input totals`}>
+                  {viewMode === "telemetry" ? <div className="driver-usage" aria-label={`${driver?.name_acronym ?? "Driver"} lap input totals`}>
                   <div>
                     <span>Avg throttle</span>
                     <strong>{totals ? `${totals.throttle.toFixed(1)}%` : "—"}</strong>
@@ -1680,7 +1697,11 @@ export function TelemetryComparison() {
                     <strong>{totals ? `${totals.brake.toFixed(1)}%` : "—"}</strong>
                     <i aria-hidden="true"><b style={{ width: totals ? `${totals.brake}%` : "0%" }} /></i>
                   </div>
-                  </div>
+                  </div> : <div className="pace-driver-summary acceleration-driver-summary">
+                    <div><span>Analysis lap</span><strong>{comparison ? `L${comparison.lap.lap_number}` : "—"}</strong></div>
+                    <div><span>Lap time</span><strong>{comparison ? formatLap(comparison.lap.lap_duration) : "—"}</strong></div>
+                    <small>Used when “Selected laps” is active below</small>
+                  </div>}
                 </> : <div className="pace-driver-summary">
                   <div><span>Clean / timed</span><strong>{driverLaps(laps, selection.driverNumber).filter((lap) => !lap.is_neutralised && !lap.is_pit_in_lap && !lap.is_pit_out_lap).length} / {driverLaps(laps, selection.driverNumber).length}</strong></div>
                   <div><span>Fastest</span><strong>{comparison ? formatLap(comparison.lap.lap_duration) : "—"}</strong></div>
@@ -1693,7 +1714,9 @@ export function TelemetryComparison() {
         </div>
         <p className="usage-definition">{viewMode === "pace"
           ? "The race-pace chart uses every official timed lap available for each selected driver."
-          : "Average throttle is distance-weighted pedal input. Brake active is the percentage of lap distance with the broadcast brake channel on."}</p>
+          : viewMode === "acceleration"
+            ? "Choose exact laps here for a focused comparison, or use the all-driver control below to analyse every driver's fastest session lap automatically."
+            : "Average throttle is distance-weighted pedal input. Brake active is the percentage of lap distance with the broadcast brake channel on."}</p>
       </section>
 
       {error ? <section className="message-card error-card"><AlertCircle /><div><strong>Data unavailable</strong><p>{error}</p></div></section> : null}
@@ -1720,7 +1743,13 @@ export function TelemetryComparison() {
           ? <RacePaceChart drivers={racePaceDrivers} filter={paceFilter} />
           : <div className="chart-loading chart-empty"><AlertCircle /><span>Select at least two drivers to compare race pace.</span></div>}
         <div className="chart-footnote"><Timer size={14} /><span>All laps is the default and keeps every official timed lap. Hover to see all selected drivers in Formula timing format (m:ss.SSS), with tyre compound and highlighted neutralised or pit status. Pace laps is an optional focused view that removes yellow, safety-car, VSC, pit-cycle, and tyre-change boundary laps.</span></div>
-      </section> : <>
+      </section> : viewMode === "acceleration" ? <AccelerationAnalysisView
+        active={viewMode === "acceleration"}
+        drivers={drivers}
+        season={season}
+        selectedLaps={comparisons.map((item) => ({ color: item.color, driver: item.driver, lap: item.lap }))}
+        sessionKey={sessionKey}
+      /> : <>
       <section className="chart-panel">
         <div className="panel-heading">
           <div><p className="eyebrow">Full-lap overlay</p><h2>{selectedSession?.circuit_short_name ?? "Circuit telemetry"}</h2></div>

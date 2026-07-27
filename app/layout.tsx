@@ -25,22 +25,22 @@ export async function generateMetadata(): Promise<Metadata> {
       default: "Pole Position F1",
       template: "%s | Pole Position F1",
     },
-    description: "Compare up to four Formula 1 drivers turn by turn with lap and tyre context.",
+    description: "Compare Formula 1 acceleration, telemetry, corner performance, and race pace with exact lap and tyre context.",
     icons: {
       icon: "/favicon.svg",
       shortcut: "/favicon.svg",
     },
     openGraph: {
-      title: "Pole Position F1 — Throttle & Braking",
-      description: "Multi-driver Formula 1 throttle and braking comparison with lap and tyre context.",
+      title: "Pole Position F1 — Driver Performance Analysis",
+      description: "Compare Formula 1 acceleration, telemetry, corner performance, and race pace with exact lap context.",
       type: "website",
       url: origin,
-      images: [{ url: `${origin}/og.png`, width: 1792, height: 1024, alt: "Pole Position F1 throttle and braking comparison" }],
+      images: [{ url: `${origin}/og.png`, width: 1792, height: 1024, alt: "Pole Position F1 driver performance analysis" }],
     },
     twitter: {
       card: "summary_large_image",
-      title: "Pole Position F1 — Throttle & Braking",
-      description: "Multi-driver Formula 1 throttle and braking comparison with lap and tyre context.",
+      title: "Pole Position F1 — Driver Performance Analysis",
+      description: "Compare Formula 1 acceleration, telemetry, corner performance, and race pace with exact lap context.",
       images: [`${origin}/og.png`],
     },
   };

@@ -1,7 +1,9 @@
 import {
+  fetchHistoricalAccelerationAnalysis,
   fetchHistoricalSessionData,
   fetchHistoricalSessions,
   fetchHistoricalTelemetry,
+  type HistoricalAccelerationSelection,
 } from "../../../lib/f1-archive";
 import { gatewayError, gatewayResponse, UpstreamError } from "../../../lib/f1-gateway";
 
@@ -13,6 +15,20 @@ function integer(params: URLSearchParams, name: string) {
     throw new UpstreamError(`Invalid ${name}`, 400, "f1-archive");
   }
   return value;
+}
+
+function accelerationSelections(params: URLSearchParams) {
+  const encoded = params.get("drivers");
+  if (!encoded) return [];
+  const selections: HistoricalAccelerationSelection[] = [];
+  for (const token of encoded.split(",")) {
+    const [driver, lap] = token.split(":").map(Number);
+    if (!Number.isInteger(driver) || !Number.isInteger(lap)) {
+      throw new UpstreamError("Invalid acceleration driver selection", 400, "f1-archive");
+    }
+    selections.push({ driverNumber: driver, lapNumber: lap });
+  }
+  return selections.slice(0, 22);
 }
 
 export async function GET(
@@ -40,6 +56,16 @@ export async function GET(
           integer(search, "session_key"),
           integer(search, "driver_number"),
           integer(search, "lap_number"),
+        ),
+        "f1-archive",
+      );
+    }
+    if (resource === "acceleration") {
+      return gatewayResponse(
+        await fetchHistoricalAccelerationAnalysis(
+          year,
+          integer(search, "session_key"),
+          accelerationSelections(search),
         ),
         "f1-archive",
       );

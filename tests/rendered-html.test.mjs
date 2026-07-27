@@ -23,6 +23,8 @@ test("server-renders the telemetry comparison view", async () => {
   assert.match(html, /Drivers and laps/);
   assert.match(html, /Race pace/);
   assert.match(html, /Lap time by lap number/);
+  assert.match(html, /Acceleration/);
+  assert.match(html, /Speed bands and corner exits/);
   assert.match(html, /Social image/);
   assert.match(html, /1600 × 900/);
   assert.match(html, /Finalised timing archive/);
@@ -40,6 +42,20 @@ test("server-renders the telemetry comparison view", async () => {
   assert.match(html, /kilometre axis uses the published circuit length/);
   assert.match(html, /No stored data/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/);
+});
+
+test("acceleration analysis exposes all-lap scopes and validated speed bands", async () => {
+  const source = await readFile(
+    new URL("../app/acceleration-analysis-view.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /All fastest laps/);
+  assert.match(source, /Selected laps/);
+  assert.match(source, /0–100/);
+  assert.match(source, /100–200/);
+  assert.match(source, /200–300/);
+  assert.match(source, /complete, uninterrupted/);
+  assert.match(source, /Flying laps do not start from standstill/);
 });
 
 test("race pace defaults to the complete lap timeline", async () => {

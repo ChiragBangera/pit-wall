@@ -1,5 +1,11 @@
 import { inflateSync, strFromU8 } from "fflate";
 import { fetchCircuit, UpstreamError } from "./f1-gateway";
+import {
+  buildAccelerationAnalysis,
+  type AccelerationCornerInput,
+  type AccelerationLapInput,
+  type AccelerationSample,
+} from "./acceleration-analysis";
 
 const ARCHIVE_BASE_URL =
   process.env.F1_ARCHIVE_BASE_URL ?? "https://livetiming.formula1.com/static";
@@ -87,6 +93,11 @@ export type HistoricalCarData = {
   throttle: number;
   x: number | null;
   y: number | null;
+};
+
+export type HistoricalAccelerationSelection = {
+  driverNumber: number;
+  lapNumber: number;
 };
 
 function archiveUrl(path: string) {
@@ -184,7 +195,12 @@ function parseStreamStart(heartbeat: string, fallback: string) {
   return new Date(fallback).getTime();
 }
 
-function parseTimingStream(text: string, streamStart: number) {
+function parseTimingStream(
+  text: string,
+  streamStart: number,
+  raceLike = false,
+  firstLapStart?: number,
+) {
   type DriverTimingState = {
     inPit: boolean;
     lastFinishTime?: number;
@@ -226,7 +242,7 @@ function parseTimingStream(text: string, streamStart: number) {
     const lapDuration = (finishTime - start) / 1_000;
     const hasCompleteSectors = state.sectors.every((sector): sector is number => sector !== null);
     const sectorSum = hasCompleteSectors
-      ? state.sectors.reduce<number>((sum, sector) => sum + sector, 0)
+      ? state.sectors.reduce<number>((sum, sector) => sum + (sector ?? 0), 0)
       : null;
     const sectorsMatchLap = sectorSum !== null && Math.abs(sectorSum - lapDuration) < 0.05;
 
@@ -278,7 +294,7 @@ function parseTimingStream(text: string, streamStart: number) {
 
       if (timing.InPit !== undefined) {
         if (timing.InPit && !state.inPit && state.numberOfLaps > 0) {
-          state.pitInLap = state.numberOfLaps;
+          state.pitInLap = state.numberOfLaps + (raceLike ? 1 : 0);
           state.pitInTime = finishTime;
         }
         state.inPit = timing.InPit;
@@ -297,19 +313,33 @@ function parseTimingStream(text: string, streamStart: number) {
         }
         state.pitInLap = undefined;
         state.pitInTime = undefined;
-        state.pitOutLap = numberOfLaps;
+        state.pitOutLap = numberOfLaps + (raceLike ? 1 : 0);
         state.pitOutTime = finishTime;
         state.sectors = [null, null, null];
       }
 
       if (Number.isFinite(numberOfLaps)) {
         state.numberOfLaps = numberOfLaps;
-        if (numberOfLaps >= 2 && (!timing.PitOut || duration > 0)) {
+        const completedLapNumber = raceLike ? numberOfLaps : numberOfLaps - 1;
+        const sectorDuration = state.sectors.every((sector) => sector !== null)
+          ? state.sectors.reduce<number>((sum, sector) => sum + (sector ?? 0), 0)
+          : 0;
+        const firstLapDuration = raceLike && completedLapNumber === 1 && firstLapStart
+          ? (finishTime - firstLapStart) / 1_000
+          : 0;
+        const completedDuration = duration > 0
+          ? duration
+          : firstLapDuration > 0
+            ? firstLapDuration
+            : raceLike
+              ? sectorDuration
+              : duration;
+        if (completedLapNumber >= 1 && (!timing.PitOut || duration > 0)) {
           addLap({
             driverNumber,
-            duration,
+            duration: completedDuration,
             finishTime,
-            lapNumber: numberOfLaps - 1,
+            lapNumber: completedLapNumber,
             state,
             isPitInLap: false,
           });
@@ -417,6 +447,22 @@ function parseTrackStatus(text: string, streamStart: number) {
   return events.sort((a, b) => a.time - b.time);
 }
 
+function parseRaceStart(text: string, streamStart: number) {
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    if (line.length <= 12) continue;
+    try {
+      const update = JSON.parse(line.slice(12)) as { Status?: string };
+      if (update.Status === "Started") {
+        return streamStart + elapsedMilliseconds(line.slice(0, 12));
+      }
+    } catch {
+      continue;
+    }
+  }
+  return undefined;
+}
+
 function lapWasNeutralised(lap: HistoricalLap, events: ReturnType<typeof parseTrackStatus>) {
   const start = new Date(lap.date_start).getTime();
   const finish = start + lap.lap_duration * 1_000;
@@ -450,13 +496,14 @@ function markTyreChangeLaps(laps: HistoricalLap[]) {
 export async function fetchHistoricalSessionData(year: number, sessionKey: number) {
   const { meeting, session } = await resolveSession(year, sessionKey);
   const path = session.Path as string;
-  const [driverList, timingStream, tyreStream, heartbeat, sessionData, trackStatusStream] = await Promise.all([
+  const [driverList, timingStream, tyreStream, heartbeat, sessionData, trackStatusStream, sessionStatusStream] = await Promise.all([
     fetchArchiveJson<Record<string, DriverRecord>>(`${path}DriverList.json`),
     fetchArchiveText(`${path}TimingData.jsonStream`),
     fetchArchiveText(`${path}TimingAppData.jsonStream`).catch(() => ""),
     fetchArchiveText(`${path}Heartbeat.jsonStream`).catch(() => ""),
     fetchArchiveText(`${path}SessionData.jsonStream`).catch(() => ""),
     fetchArchiveText(`${path}TrackStatus.jsonStream`).catch(() => ""),
+    fetchArchiveText(`${path}SessionStatus.jsonStream`).catch(() => ""),
   ]);
   const drivers = Object.values(driverList).map((driver) => ({
     driver_number: Number(driver.RacingNumber),
@@ -470,7 +517,9 @@ export async function fetchHistoricalSessionData(year: number, sessionKey: numbe
   const tyreEvents = parseTyreCompounds(tyreStream, streamStart);
   const qualifyingParts = parseQualifyingParts(sessionData);
   const trackStatusEvents = parseTrackStatus(trackStatusStream, streamStart);
-  const laps = markTyreChangeLaps(parseTimingStream(timingStream, streamStart).map((lap) => {
+  const raceLike = /^(race|sprint)$/i.test(session.Name.trim());
+  const raceStart = raceLike ? parseRaceStart(sessionStatusStream, streamStart) : undefined;
+  const laps = markTyreChangeLaps(parseTimingStream(timingStream, streamStart, raceLike, raceStart).map((lap) => {
     const finishTime = new Date(lap.date_start).getTime() + lap.lap_duration * 1_000;
     const compound = tyreEvents.get(lap.driver_number)
       ?.filter((event) => event.time <= finishTime)
@@ -507,7 +556,8 @@ function circuitProgressGeometry(circuit: unknown) {
   if (!Array.isArray(value.x) || !Array.isArray(value.y) || value.x.length < 2 || value.x.length !== value.y.length) {
     return null;
   }
-  const points = value.x.map((x, index) => ({ x: Number(x), y: Number(value.y?.[index]) }));
+  const yValues = value.y as unknown[];
+  const points = value.x.map((x, index) => ({ x: Number(x), y: Number(yValues[index]) }));
   if (points.some((point) => !Number.isFinite(point.x) || !Number.isFinite(point.y))) return null;
   const cumulative = [0];
   for (let index = 1; index < points.length; index += 1) {
@@ -605,6 +655,60 @@ function parsePositionSamples(
   return samples.sort((a, b) => a.time - b.time);
 }
 
+function parsePositionSamplesForDrivers(
+  text: string,
+  ranges: Map<number, { end: number; start: number }>,
+  circuit: unknown,
+) {
+  const geometry = circuitProgressGeometry(circuit);
+  const byDriver = new Map<number, PositionSample[]>();
+  if (!geometry) return byDriver;
+  for (const driverNumber of ranges.keys()) byDriver.set(driverNumber, []);
+
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    if (line.length <= 12) continue;
+    let payload: string;
+    try {
+      payload = JSON.parse(line.slice(12));
+    } catch {
+      continue;
+    }
+    let frame: {
+      Position?: Array<{
+        Timestamp?: string;
+        Entries?: Record<string, { X?: number; Y?: number }>;
+      }>;
+    };
+    try {
+      frame = JSON.parse(strFromU8(inflateSync(decodeBase64(payload))));
+    } catch {
+      continue;
+    }
+
+    for (const update of frame.Position ?? []) {
+      const time = update.Timestamp ? new Date(update.Timestamp).getTime() : Number.NaN;
+      if (!Number.isFinite(time)) continue;
+      for (const [driverNumber, range] of ranges) {
+        if (time < range.start || time > range.end) continue;
+        const entry = update.Entries?.[String(driverNumber)];
+        const x = Number(entry?.X);
+        const y = Number(entry?.Y);
+        if (!entry || !Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) continue;
+        byDriver.get(driverNumber)?.push({
+          progress: projectCircuitProgress(x, y, geometry),
+          time,
+          x,
+          y,
+        });
+      }
+    }
+  }
+
+  for (const samples of byDriver.values()) samples.sort((a, b) => a.time - b.time);
+  return byDriver;
+}
+
 function positionAlignedLapStart(roughStart: number, positions: PositionSample[]) {
   const crossings: number[] = [];
   for (let index = 1; index < positions.length; index += 1) {
@@ -658,13 +762,19 @@ export async function fetchHistoricalTelemetry(
 ) {
   const { meeting, session } = await resolveSession(year, sessionKey);
   const path = session.Path as string;
-  const [timingStream, heartbeat] = await Promise.all([
+  const [timingStream, heartbeat, sessionStatusStream] = await Promise.all([
     fetchArchiveText(`${path}TimingData.jsonStream`),
     fetchArchiveText(`${path}Heartbeat.jsonStream`).catch(() => ""),
+    fetchArchiveText(`${path}SessionStatus.jsonStream`).catch(() => ""),
   ]);
   const sessionStart = withOffset(session.StartDate, session.GmtOffset);
   const streamStart = parseStreamStart(heartbeat, sessionStart);
-  const lap = parseTimingStream(timingStream, streamStart).find((candidate) =>
+  const lap = parseTimingStream(
+    timingStream,
+    streamStart,
+    /^(race|sprint)$/i.test(session.Name.trim()),
+    parseRaceStart(sessionStatusStream, streamStart),
+  ).find((candidate) =>
     candidate.driver_number === driverNumber && candidate.lap_number === lapNumber,
   );
   if (!lap) {
@@ -687,7 +797,10 @@ export async function fetchHistoricalTelemetry(
   );
   // TimingData timestamps represent message delivery, which can trail the car
   // by several seconds. Use them only to locate the nearest physical line crossing.
-  const lapStart = !lap.is_pit_in_lap && !lap.is_pit_out_lap
+  const raceLike = /^(race|sprint)$/i.test(session.Name.trim());
+  const lapStart = raceLike && lap.lap_number === 1
+    ? roughStart
+    : !lap.is_pit_in_lap && !lap.is_pit_out_lap
     ? positionAlignedLapStart(roughStart, positions)
     : roughStart;
   const lapEnd = lapStart + lap.lap_duration * 1_000;
@@ -740,4 +853,185 @@ export async function fetchHistoricalTelemetry(
     throw new UpstreamError("No telemetry samples were found for the selected lap", 404, "f1-archive");
   }
   return samples;
+}
+
+export async function fetchHistoricalAccelerationAnalysis(
+  year: number,
+  sessionKey: number,
+  requestedSelections: HistoricalAccelerationSelection[] = [],
+) {
+  const [{ meeting, session }, sessionData] = await Promise.all([
+    resolveSession(year, sessionKey),
+    fetchHistoricalSessionData(year, sessionKey),
+  ]);
+  const path = session.Path as string;
+  const selectedLaps: HistoricalLap[] = [];
+
+  if (requestedSelections.length) {
+    const seen = new Set<number>();
+    for (const selection of requestedSelections) {
+      if (seen.has(selection.driverNumber)) continue;
+      const lap = sessionData.laps.find((candidate) =>
+        candidate.driver_number === selection.driverNumber
+        && candidate.lap_number === selection.lapNumber
+      );
+      if (lap) {
+        selectedLaps.push(lap);
+        seen.add(selection.driverNumber);
+      }
+    }
+  } else {
+    for (const driver of sessionData.drivers) {
+      const candidates = sessionData.laps.filter((lap) =>
+        lap.driver_number === driver.driver_number
+        && !lap.is_pit_in_lap
+        && !lap.is_pit_out_lap
+        && lap.lap_duration > 0
+      );
+      const fastest = candidates.reduce<HistoricalLap | undefined>(
+        (current, lap) => !current || lap.lap_duration < current.lap_duration ? lap : current,
+        undefined,
+      );
+      if (fastest) selectedLaps.push(fastest);
+    }
+  }
+
+  if (selectedLaps.length < 2) {
+    throw new UpstreamError("At least two valid laps are required for acceleration analysis", 400, "f1-archive");
+  }
+
+  const [carStream, positionStream, circuit] = await Promise.all([
+    fetchArchiveText(`${path}CarData.z.jsonStream`),
+    fetchArchiveText(`${path}Position.z.jsonStream`),
+    fetchCircuit(String(meeting.Circuit.Key), String(year)),
+  ]);
+  const geometry = circuitProgressGeometry(circuit);
+  if (!geometry) {
+    throw new UpstreamError("Circuit geometry is unavailable for acceleration analysis", 404, "f1-archive");
+  }
+
+  const roughRanges = new Map<number, { end: number; start: number }>();
+  for (const lap of selectedLaps) {
+    const start = new Date(lap.date_start).getTime();
+    roughRanges.set(lap.driver_number, {
+      end: start + lap.lap_duration * 1_000 + 8_000,
+      start: start - 8_000,
+    });
+  }
+  const positionByDriver = parsePositionSamplesForDrivers(positionStream, roughRanges, circuit);
+  const windows = new Map<number, {
+    end: number;
+    lap: HistoricalLap;
+    sampleStart: number;
+    start: number;
+  }>();
+  for (const lap of selectedLaps) {
+    const roughStart = new Date(lap.date_start).getTime();
+    const positions = positionByDriver.get(lap.driver_number) ?? [];
+    const raceLike = /^(race|sprint)$/i.test(session.Name.trim());
+    const start = raceLike && lap.lap_number === 1
+      ? roughStart
+      : !lap.is_pit_in_lap && !lap.is_pit_out_lap
+      ? positionAlignedLapStart(roughStart, positions)
+      : roughStart;
+    windows.set(lap.driver_number, {
+      end: start + lap.lap_duration * 1_000,
+      lap,
+      sampleStart: raceLike && lap.lap_number === 1 ? start - 5_000 : start,
+      start,
+    });
+  }
+
+  const samplesByDriver = new Map<number, Array<AccelerationSample & { rawProgress: number }>>();
+  for (const driverNumber of windows.keys()) samplesByDriver.set(driverNumber, []);
+  for (const rawLine of carStream.split("\n")) {
+    const line = rawLine.trim();
+    if (line.length <= 12) continue;
+    let payload: string;
+    try {
+      payload = JSON.parse(line.slice(12));
+    } catch {
+      continue;
+    }
+    let frame: {
+      Entries?: Array<{
+        Utc: string;
+        Cars?: Record<string, { Channels?: Record<string, number> }>;
+      }>;
+    };
+    try {
+      frame = JSON.parse(strFromU8(inflateSync(decodeBase64(payload))));
+    } catch {
+      continue;
+    }
+
+    for (const entry of frame.Entries ?? []) {
+      const time = new Date(entry.Utc).getTime();
+      for (const [driverNumber, window] of windows) {
+        if (time < window.sampleStart || time > window.end) continue;
+        const channels = entry.Cars?.[String(driverNumber)]?.Channels;
+        if (!channels) continue;
+        const position = positionAtTime(positionByDriver.get(driverNumber) ?? [], time);
+        const rawProgress = position
+          ? projectCircuitProgress(position.x, position.y, geometry)
+          : Number.NaN;
+        samplesByDriver.get(driverNumber)?.push({
+          brake: Number(channels["5"] ?? 0),
+          elapsed: (time - window.start) / 1_000,
+          gear: Number(channels["3"] ?? 0),
+          progress: rawProgress,
+          rawProgress,
+          rpm: Number(channels["0"] ?? 0),
+          speed: Number(channels["2"] ?? 0),
+          throttle: Number(channels["4"] ?? 0),
+        });
+      }
+    }
+  }
+
+  const lapInputs: AccelerationLapInput[] = selectedLaps.flatMap((lap) => {
+    const rawSamples = samplesByDriver.get(lap.driver_number) ?? [];
+    if (rawSamples.length < 3) return [];
+    let previousRaw = rawSamples.find((sample) => Number.isFinite(sample.rawProgress))?.rawProgress ?? 0;
+    const startingWrap = previousRaw > 0.9 ? 1 : 0;
+    let wraps = 0;
+    let previousProgress = 0;
+    const samples = rawSamples.map(({ rawProgress, ...sample }) => {
+      if (!Number.isFinite(rawProgress)) return { ...sample, progress: Number.NaN };
+      if (previousRaw > 0.9 && rawProgress < 0.1) wraps += 1;
+      const unwrapped = rawProgress + wraps - startingWrap;
+      const progress = Math.min(1, Math.max(previousProgress, unwrapped));
+      previousRaw = rawProgress;
+      previousProgress = progress;
+      return { ...sample, progress };
+    });
+    return [{
+      driver_number: lap.driver_number,
+      lap_duration: lap.lap_duration,
+      lap_number: lap.lap_number,
+      qualifying_part: lap.qualifying_part,
+      samples,
+      tyre_compound: lap.tyre_compound,
+    }];
+  });
+
+  const circuitValue = circuit as {
+    corners?: Array<{ length?: number; letter?: string; number?: number }>;
+  };
+  const corners: AccelerationCornerInput[] = (circuitValue.corners ?? []).flatMap((corner) => {
+    const length = Number(corner.length);
+    const number = Number(corner.number);
+    if (!Number.isFinite(length) || !Number.isFinite(number)) return [];
+    return [{
+      letter: corner.letter,
+      number,
+      progress: Math.min(1, Math.max(0, length / geometry.length)),
+    }];
+  });
+  const analysis = buildAccelerationAnalysis(lapInputs, corners);
+  return {
+    ...analysis,
+    circuit_length_km: Number((circuit as { circuitLengthKm?: number }).circuitLengthKm) || geometry.length / 10_000,
+    selected_driver_count: lapInputs.length,
+  };
 }
