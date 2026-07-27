@@ -1526,6 +1526,10 @@ export function TelemetryComparison() {
       }];
     });
   }, [selections, drivers, laps]);
+  const accelerationSelectedLaps = useMemo(
+    () => comparisons.map((item) => ({ color: item.color, driver: item.driver, lap: item.lap })),
+    [comparisons],
+  );
 
   const updateSelection = (index: number, patch: Partial<Selection>) => {
     setSelections((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item));
@@ -1767,7 +1771,7 @@ export function TelemetryComparison() {
         active={viewMode === "acceleration"}
         drivers={drivers}
         season={season}
-        selectedLaps={comparisons.map((item) => ({ color: item.color, driver: item.driver, lap: item.lap }))}
+        selectedLaps={accelerationSelectedLaps}
         sessionKey={sessionKey}
       /> : <>
       <section className="chart-panel">
