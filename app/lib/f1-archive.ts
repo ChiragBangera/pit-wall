@@ -783,6 +783,78 @@ function positionAlignedLapStart(roughStart: number, positions: PositionSample[]
   return closest !== undefined && Math.abs(closest - roughStart) <= 8_000 ? closest : roughStart;
 }
 
+function startLineCrossings(
+  positions: PositionSample[],
+  startPoint: { x: number; y: number },
+  raceStart: number,
+) {
+  const threshold = 2_000;
+  const candidates: Array<{ distance: number; time: number }> = [];
+  let cluster: Array<{ distance: number; time: number }> = [];
+
+  const flush = () => {
+    if (!cluster.length) return;
+    const closest = cluster.reduce((best, sample) => sample.distance < best.distance ? sample : best);
+    const previous = candidates.at(-1);
+    if (!previous || closest.time - previous.time >= 30_000) {
+      candidates.push(closest);
+    } else if (closest.distance < previous.distance) {
+      candidates[candidates.length - 1] = closest;
+    }
+    cluster = [];
+  };
+
+  for (const sample of positions) {
+    if (sample.time < raceStart + 30_000) continue;
+    const distance = Math.hypot(sample.x - startPoint.x, sample.y - startPoint.y);
+    if (distance <= threshold) {
+      cluster.push({ distance, time: sample.time });
+    } else {
+      flush();
+    }
+  }
+  flush();
+  return candidates.map((candidate) => candidate.time);
+}
+
+const RACE_PROFILE_BINS = 120;
+
+function raceSpeedProfile(samples: AccelerationSample[]) {
+  if (!samples.length) return [];
+  const profile: number[] = [];
+  let sampleIndex = 0;
+  for (let bin = 0; bin < RACE_PROFILE_BINS; bin += 1) {
+    const target = bin / RACE_PROFILE_BINS;
+    while (
+      sampleIndex < samples.length - 1
+      && samples[sampleIndex + 1].progress <= target
+    ) {
+      sampleIndex += 1;
+    }
+    const before = samples[sampleIndex];
+    const after = samples[Math.min(samples.length - 1, sampleIndex + 1)];
+    const span = after.progress - before.progress;
+    const ratio = span > 0 ? Math.min(1, Math.max(0, (target - before.progress) / span)) : 0;
+    profile.push(before.speed + (after.speed - before.speed) * ratio);
+  }
+  return profile;
+}
+
+function raceProfileError(
+  samples: AccelerationSample[],
+  referenceProfile: number[],
+) {
+  if (samples.length < 3 || referenceProfile.length !== RACE_PROFILE_BINS) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const profile = raceSpeedProfile(samples);
+  if (profile.length !== RACE_PROFILE_BINS) return Number.POSITIVE_INFINITY;
+  return referenceProfile.reduce(
+    (sum, speed, index) => sum + Math.abs(speed - profile[index]),
+    0,
+  ) / RACE_PROFILE_BINS;
+}
+
 function positionAtTime(positions: PositionSample[], time: number): Pick<PositionSample, "progress" | "x" | "y"> | null {
   let low = 0;
   let high = positions.length;
@@ -1128,15 +1200,19 @@ export async function fetchHistoricalRaceAcceleration(
   }
 
   const path = session.Path as string;
-  const [carStream, positionStream, circuit] = await Promise.all([
+  const [carStream, positionStream, circuit, heartbeat, sessionStatusStream] = await Promise.all([
     fetchArchiveText(`${path}CarData.z.jsonStream`),
     fetchArchiveText(`${path}Position.z.jsonStream`),
     fetchCircuit(String(meeting.Circuit.Key), String(year)),
+    fetchArchiveText(`${path}Heartbeat.jsonStream`).catch(() => ""),
+    fetchArchiveText(`${path}SessionStatus.jsonStream`).catch(() => ""),
   ]);
   const geometry = circuitProgressGeometry(circuit);
   if (!geometry) {
     throw new UpstreamError("Circuit geometry is unavailable for race acceleration analysis", 404, "f1-archive");
   }
+  const sessionStart = normalizeSession(year, meeting, session).date_start;
+  const raceStart = parseRaceStart(sessionStatusStream, parseStreamStart(heartbeat, sessionStart));
 
   const lapsByDriver = new Map<number, HistoricalLap[]>();
   for (const lap of raceLaps) {
@@ -1147,12 +1223,11 @@ export async function fetchHistoricalRaceAcceleration(
   const roughRanges = new Map<number, { end: number; start: number }>();
   for (const [driverNumber, driverLaps] of lapsByDriver) {
     driverLaps.sort((a, b) => a.lap_number - b.lap_number);
-    const firstStart = new Date(driverLaps[0].date_start).getTime();
+    const first = driverLaps[0];
     const last = driverLaps.at(-1)!;
-    const lastStart = new Date(last.date_start).getTime();
     roughRanges.set(driverNumber, {
-      end: lastStart + last.lap_duration * 1_000 + 8_000,
-      start: firstStart - 8_000,
+      end: new Date(last.date_start).getTime() + last.lap_duration * 1_000 + 15_000,
+      start: (raceStart ?? new Date(first.date_start).getTime()) - 5_000,
     });
   }
   const positionByDriver = parsePositionSamplesForDrivers(positionStream, roughRanges, circuit);
@@ -1160,26 +1235,36 @@ export async function fetchHistoricalRaceAcceleration(
   type RaceLapWindow = {
     end: number;
     lap: HistoricalLap;
-    samples: Array<AccelerationSample & { rawProgress: number }>;
+    samples: AccelerationSample[];
     start: number;
   };
   const windowsByDriver = new Map<number, RaceLapWindow[]>();
   for (const [driverNumber, driverLaps] of lapsByDriver) {
+    driverLaps.sort((a, b) => a.lap_number - b.lap_number);
     const positions = positionByDriver.get(driverNumber) ?? [];
+    const crossings = raceStart
+      ? startLineCrossings(positions, geometry.points[0], raceStart)
+      : [];
+    const calibrationOffsets = crossings.slice(0, 5).flatMap((crossing, index) => {
+      const lap = driverLaps[index + 1];
+      if (!lap) return [];
+      const offset = crossing - new Date(lap.date_start).getTime();
+      return Math.abs(offset) <= 10_000 ? [offset] : [];
+    }).sort((a, b) => a - b);
+    const timingOffset = calibrationOffsets.length >= 2
+      ? calibrationOffsets[Math.floor(calibrationOffsets.length / 2)]
+      : 0;
     const windows = driverLaps.map((lap) => {
-      const roughStart = new Date(lap.date_start).getTime();
-      const start = lap.lap_number === 1
-        ? roughStart
-        : !lap.is_pit_in_lap && !lap.is_pit_out_lap
-          ? positionAlignedLapStart(roughStart, positions)
-          : roughStart;
+      const start = lap.lap_number === 1 && raceStart
+        ? raceStart
+        : new Date(lap.date_start).getTime() + timingOffset;
       return {
         end: start + lap.lap_duration * 1_000,
         lap,
         samples: [],
         start,
       };
-    }).sort((a, b) => a.start - b.start);
+    });
     for (let index = 0; index < windows.length - 1; index += 1) {
       const nextStart = windows[index + 1].start;
       if (nextStart > windows[index].start) windows[index].end = nextStart;
@@ -1221,13 +1306,11 @@ export async function fetchHistoricalRaceAcceleration(
         const window = windows[index];
         const channels = car.Channels;
         if (!window || !channels || time < window.start || time >= window.end) continue;
-        const position = positionAtTime(positionByDriver.get(driverNumber) ?? [], time);
         window.samples.push({
           brake: Number(channels["5"] ?? 0),
           elapsed: (time - window.start) / 1_000,
           gear: Number(channels["3"] ?? 0),
-          progress: position?.progress ?? Number.NaN,
-          rawProgress: position?.progress ?? Number.NaN,
+          progress: Number.NaN,
           rpm: Number(channels["0"] ?? 0),
           speed: Number(channels["2"] ?? 0),
           throttle: Number(channels["4"] ?? 0),
@@ -1238,28 +1321,61 @@ export async function fetchHistoricalRaceAcceleration(
 
   const lapInputs: RaceAccelerationLapInput[] = [];
   for (const windows of windowsByDriver.values()) {
-    for (const window of windows) {
-      const rawSamples = window.samples;
-      let previousRaw = rawSamples.find((sample) => Number.isFinite(sample.rawProgress))?.rawProgress ?? 0;
-      const startingWrap = previousRaw > 0.9 ? 1 : 0;
-      let wraps = 0;
-      let previousProgress = 0;
-      const samples = rawSamples.map(({ rawProgress, ...sample }) => {
-        if (!Number.isFinite(rawProgress)) return { ...sample, progress: Number.NaN };
-        if (previousRaw > 0.9 && rawProgress < 0.1) wraps += 1;
-        const unwrapped = rawProgress + wraps - startingWrap;
-        const progress = Math.min(1, Math.max(previousProgress, unwrapped));
-        previousRaw = rawProgress;
-        previousProgress = progress;
-        return { ...sample, progress };
-      });
+    const prepared = windows.map((window) => {
+      const ordered = [...window.samples].sort((a, b) => a.elapsed - b.elapsed);
+      const cumulativeDistance = ordered.map(() => 0);
+      for (let index = 1; index < ordered.length; index += 1) {
+        const elapsed = ordered[index].elapsed - ordered[index - 1].elapsed;
+        const averageSpeed = (ordered[index - 1].speed + ordered[index].speed) / 2;
+        const distance = elapsed > 0 && Number.isFinite(averageSpeed)
+          ? averageSpeed * elapsed / 3.6
+          : 0;
+        cumulativeDistance[index] = cumulativeDistance[index - 1] + Math.max(0, distance);
+      }
+      const lapDistance = cumulativeDistance.at(-1) ?? 0;
+      const samples = ordered.map((sample, index) => ({
+        ...sample,
+        progress: lapDistance > 0 ? cumulativeDistance[index] / lapDistance : Number.NaN,
+      }));
+      return { samples, window };
+    });
+    const reference = prepared.find(({ samples, window }) =>
+      window.lap.lap_number > 1
+      && !window.lap.is_neutralised
+      && !window.lap.is_pit_in_lap
+      && !window.lap.is_pit_out_lap
+      && samples.length >= 200
+    );
+    const referenceProfile = reference ? raceSpeedProfile(reference.samples) : [];
+
+    for (const { samples, window } of prepared) {
+      const profileIsMisaligned = Boolean(
+        reference
+        && window !== reference.window
+        && !window.lap.is_neutralised
+        && !window.lap.is_pit_in_lap
+        && !window.lap.is_pit_out_lap
+        && raceProfileError(samples, referenceProfile) > 35
+      );
+      const validatedSamples = profileIsMisaligned
+        ? samples.map((sample) => {
+            const profileIndex = Math.min(
+              RACE_PROFILE_BINS - 1,
+              Math.max(0, Math.round(sample.progress * (RACE_PROFILE_BINS - 1))),
+            );
+            return {
+              ...sample,
+              integrity_valid: Math.abs(sample.speed - referenceProfile[profileIndex]) <= 45,
+            };
+          })
+        : samples;
       lapInputs.push({
         driver_number: window.lap.driver_number,
         is_neutralised: window.lap.is_neutralised,
         is_pit_in_lap: window.lap.is_pit_in_lap,
         is_pit_out_lap: window.lap.is_pit_out_lap,
         lap_number: window.lap.lap_number,
-        samples,
+        samples: validatedSamples,
         tyre_compound: window.lap.tyre_compound,
       });
     }

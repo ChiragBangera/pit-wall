@@ -4,6 +4,7 @@ export type AccelerationSample = {
   brake: number;
   elapsed: number;
   gear: number;
+  integrity_valid?: boolean;
   progress: number;
   rpm: number;
   speed: number;

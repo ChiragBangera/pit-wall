@@ -420,6 +420,12 @@ export function RaceAccelerationView({
     (sum, driver) => sum + driver.laps.filter((lap) => lap.flagged).length,
     0,
   );
+  const integrityGapLaps = data?.drivers.reduce(
+    (sum, driver) => sum + driver.laps.filter(
+      (lap) => lap.corners.every((corner) => corner.status === "telemetry_unavailable"),
+    ).length,
+    0,
+  ) ?? 0;
   const leaderMedian = ranked[0]?.median ?? null;
 
   return <div className="race-acceleration-view">
@@ -449,6 +455,14 @@ export function RaceAccelerationView({
         <div><ShieldCheck size={17} /><span>Measured at T{selectedCorner}</span><strong>{measuredLaps}</strong><small>Verified apex-to-100 crossings</small></div>
         <div><TrendingDown size={17} /><span>Context laps</span><strong>{flaggedLaps}</strong><small>Pit or neutralised · kept, not trended</small></div>
       </section>
+
+      {integrityGapLaps > 0 ? <section className="message-card acceleration-source-warning">
+        <AlertCircle />
+        <div>
+          <strong>{integrityGapLaps} lap{integrityGapLaps === 1 ? "" : "s"} retained with unusable car-channel alignment</strong>
+          <p>The official lap records exist, but their speed trace does not align with the session’s validated circuit profile. Those laps remain on the timeline as gaps; the app does not estimate or relocate their telemetry.</p>
+        </div>
+      </section> : null}
 
       <section className="chart-panel race-acceleration-panel">
         <div className="panel-heading">

@@ -46,9 +46,8 @@ function validPairs(samples: AccelerationSample[]) {
     const acceleration = elapsed > 0 ? ((after.speed - before.speed) / 3.6) / elapsed : Number.NaN;
     valid[index] = [before, after].every((sample) =>
       Number.isFinite(sample.elapsed)
-      && Number.isFinite(sample.progress)
-      && sample.progress >= 0
-      && sample.progress <= 1
+      && Number.isFinite(sample.speed)
+      && sample.integrity_valid !== false
       && sample.speed >= 0
       && sample.speed <= 390
     )
@@ -127,15 +126,28 @@ function measureCorner(
   const apex = samples[apexIndex];
   const apexSpeed = Number(apex.speed.toFixed(1));
   if (apex.speed >= 100) {
-    return { apex_speed_kph: apexSpeed, corner_key: cornerKey, status: "apex_above_100", time_to_100_s: null };
+    return indices.some((index) => samples[index].integrity_valid === false)
+      ? { apex_speed_kph: null, corner_key: cornerKey, status: "telemetry_unavailable", time_to_100_s: null }
+      : { apex_speed_kph: apexSpeed, corner_key: cornerKey, status: "apex_above_100", time_to_100_s: null };
   }
 
-  for (let index = apexIndex; index < samples.length - 1; index += 1) {
+  let encounteredInvalidTelemetry = false;
+  const finalCornerIndex = indices.at(-1)!;
+  for (let index = apexIndex; index < finalCornerIndex; index += 1) {
     const before = samples[index];
     const after = samples[index + 1];
-    if (before.progress > window.end || after.progress > window.end) break;
     if (!pairIsValid[index]) {
-      return { apex_speed_kph: apexSpeed, corner_key: cornerKey, status: "telemetry_unavailable", time_to_100_s: null };
+      encounteredInvalidTelemetry = true;
+      continue;
+    }
+    if (
+      !Number.isFinite(before.progress)
+      || !Number.isFinite(after.progress)
+      || before.progress < window.start
+      || after.progress > window.end
+    ) {
+      encounteredInvalidTelemetry = true;
+      continue;
     }
     if (before.speed < 100 && after.speed >= 100) {
       const crossing = interpolateTime(before, after, 100);
@@ -152,7 +164,12 @@ function measureCorner(
     }
   }
 
-  return { apex_speed_kph: apexSpeed, corner_key: cornerKey, status: "target_not_reached", time_to_100_s: null };
+  return {
+    apex_speed_kph: apexSpeed,
+    corner_key: cornerKey,
+    status: encounteredInvalidTelemetry ? "telemetry_unavailable" : "target_not_reached",
+    time_to_100_s: null,
+  };
 }
 
 export function buildRaceAccelerationAnalysis(
