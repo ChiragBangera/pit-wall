@@ -1,7 +1,7 @@
 # Pole Position F1
 
 A stateless, open-source Formula 1 telemetry and timing dashboard for comparing
-drivers, laps, acceleration, race pace, braking, and corner performance.
+drivers, laps, race pace, braking, and corner performance.
 
 ## Quick start
 
@@ -29,13 +29,6 @@ The first view overlays
 two to four drivers' throttle and braking inputs turn by turn. Each driver can
 use a specific lap or their fastest valid lap of the session, with the actual
 tyre compound shown alongside the selection.
-
-The acceleration view compares every driver's fastest session lap or the exact
-laps selected by the user. It ranks complete 0–100, 100–200, and 200–300 km/h
-speed-band crossings and compares corner-exit acceleration using the band
-completed by the most drivers. Results are sorted with leader gaps and team
-colours. Flying laps correctly show no 0–100 result; select a race-start lap to
-measure a standing start.
 
 The race-pace view plots every timed lap for the selected drivers with lap
 number on the x-axis and official lap duration on the y-axis. Shared hover
@@ -105,18 +98,7 @@ not use a database, filesystem persistence, cookies, `localStorage`, or
 
 ## Accuracy and source limitations
 
-- Speed-band times are interpolated estimates between adjacent Formula 1
-  broadcast speed samples, not ECU-grade measurements.
-- Only complete uninterrupted crossings are ranked. Explicit braking,
-  impossible speed changes, long timing gaps, and frozen speed channels reject
-  the affected event.
-- Formula 1 occasionally marks pedal channels as unavailable with a sentinel
-  value. Acceleration analysis continues to use an otherwise valid monotonic
-  speed trace, but never invents pedal values.
-- Some race sessions have incomplete broadcast speed coverage. The dashboard
-  shows the number of comparable drivers and recommends qualifying when a
-  full-field comparison is not supportable.
-- Corner comparisons additionally require valid official car-position
+- Corner comparisons require valid official car-position
   coordinates and circuit geometry.
 
 ## Commands
@@ -137,7 +119,6 @@ The historical comparison uses:
 /api/f1-archive/sessions?year=2026
 /api/f1-archive/session?year=2026&session_key=11327
 /api/f1-archive/telemetry?year=2026&session_key=11327&driver_number=3&lap_number=9
-/api/f1-archive/acceleration?year=2026&session_key=11330
 ```
 
 OpenF1 resources are available at:

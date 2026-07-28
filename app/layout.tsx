@@ -25,14 +25,14 @@ export async function generateMetadata(): Promise<Metadata> {
       default: "Pole Position F1",
       template: "%s | Pole Position F1",
     },
-    description: "Compare Formula 1 acceleration, telemetry, corner performance, and race pace with exact lap and tyre context.",
+    description: "Compare Formula 1 telemetry, corner performance, and race pace with exact lap and tyre context.",
     icons: {
       icon: "/favicon.svg",
       shortcut: "/favicon.svg",
     },
     openGraph: {
       title: "Pole Position F1 — Driver Performance Analysis",
-      description: "Compare Formula 1 acceleration, telemetry, corner performance, and race pace with exact lap context.",
+      description: "Compare Formula 1 telemetry, corner performance, and race pace with exact lap context.",
       type: "website",
       url: origin,
       images: [{ url: `${origin}/og.png`, width: 1792, height: 1024, alt: "Pole Position F1 driver performance analysis" }],
@@ -40,7 +40,7 @@ export async function generateMetadata(): Promise<Metadata> {
     twitter: {
       card: "summary_large_image",
       title: "Pole Position F1 — Driver Performance Analysis",
-      description: "Compare Formula 1 acceleration, telemetry, corner performance, and race pace with exact lap context.",
+      description: "Compare Formula 1 telemetry, corner performance, and race pace with exact lap context.",
       images: [`${origin}/og.png`],
     },
   };

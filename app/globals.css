@@ -103,7 +103,7 @@ h1 { margin-bottom: 13px; font-size: clamp(2.5rem, 5vw, 4.8rem); font-weight: 69
 .session-detail strong { grid-row: 2; font-size: .93rem; }
 .session-detail small { grid-column: 2; grid-row: 1 / span 2; align-self: center; border-radius: 999px; padding: 6px 9px; background: #edf1f6; color: #495468; font: 700 .62rem/1 var(--font-geist-mono), monospace; text-transform: uppercase; }
 
-.view-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: min(760px, 100%); margin: -4px 0 18px; border: 1px solid #cbd3df; border-radius: 13px; padding: 5px; background: #e9edf3; }
+.view-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; width: min(520px, 100%); margin: -4px 0 18px; border: 1px solid #cbd3df; border-radius: 13px; padding: 5px; background: #e9edf3; }
 .view-switch button { display: grid; justify-items: start; gap: 5px; min-height: 62px; border: 1px solid transparent; border-radius: 9px; padding: 11px 14px; background: transparent; color: #667085; text-align: left; cursor: pointer; }
 .view-switch button:hover { color: #172033; }
 .view-switch button.active { border-color: #bdc7d5; background: #fff; color: #172033; box-shadow: 0 3px 10px rgba(31,47,71,.09); }

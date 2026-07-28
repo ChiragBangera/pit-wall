@@ -23,8 +23,7 @@ test("server-renders the telemetry comparison view", async () => {
   assert.match(html, /Drivers and laps/);
   assert.match(html, /Race pace/);
   assert.match(html, /Lap time by lap number/);
-  assert.match(html, /Acceleration/);
-  assert.match(html, /Speed bands and corner exits/);
+  assert.doesNotMatch(html, /Speed bands and corner exits/);
   assert.match(html, /Social image/);
   assert.match(html, /1600 × 900/);
   assert.match(html, /Finalised timing archive/);
@@ -44,37 +43,6 @@ test("server-renders the telemetry comparison view", async () => {
   assert.match(html, /kilometre axis uses the published circuit length/);
   assert.match(html, /No stored data/);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/);
-});
-
-test("acceleration analysis exposes all-lap scopes and validated speed bands", async () => {
-  const source = await readFile(
-    new URL("../app/acceleration-analysis-view.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.match(source, /All fastest laps/);
-  assert.match(source, /Selected laps/);
-  assert.match(source, /0–100/);
-  assert.match(source, /100–200/);
-  assert.match(source, /200–300/);
-  assert.match(source, /complete, uninterrupted/);
-  assert.match(source, /Flying laps do not start from standstill/);
-  assert.match(source, /Limited speed-channel coverage/);
-  assert.match(source, /Missing drivers are not estimated or filled in/);
-});
-
-test("race acceleration preserves all laps and separates observed change from tyre claims", async () => {
-  const source = await readFile(
-    new URL("../app/race-acceleration-view.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.match(source, /Every official timed lap remains in the timeline/);
-  assert.match(source, /Exit acceleration/);
-  assert.match(source, /Time to 100/);
-  assert.match(source, /Tyre-run change/);
-  assert.match(source, /APEX ABOVE 100 KPH/);
-  assert.match(source, /Pit and neutralised laps are flagged and kept visible/);
-  assert.match(source, /Points are never joined across missing telemetry/);
-  assert.match(source, /not a tyre-only claim/);
 });
 
 test("repository includes a one-command first run", async () => {
