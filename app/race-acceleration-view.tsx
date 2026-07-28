@@ -23,6 +23,7 @@ type RaceAccelerationResponse = RaceAccelerationResult & {
 
 type Scope = "all" | "selected";
 type DisplayMode = "acceleration" | "time" | "tyre_delta";
+type RaceViewMode = "matrix" | "trend";
 
 type DerivedLap = {
   compound: string | null;
@@ -335,6 +336,131 @@ function RaceAccelerationChart({
   return <div className="race-acceleration-chart" ref={chartRef} />;
 }
 
+function lapMetricValue(lap: DerivedLap, displayMode: DisplayMode) {
+  return displayMode === "acceleration"
+    ? lap.exitAcceleration
+    : displayMode === "time"
+      ? lap.raw
+      : lap.delta;
+}
+
+function metricLabel(value: number, displayMode: DisplayMode) {
+  if (displayMode === "acceleration") return `${value.toFixed(2)} kph/s`;
+  if (displayMode === "time") return `${value.toFixed(3)}s`;
+  return `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`;
+}
+
+function RaceAccelerationMatrix({
+  cornerKey,
+  displayMode,
+  series,
+}: {
+  cornerKey: string;
+  displayMode: DisplayMode;
+  series: DerivedDriver[];
+}) {
+  const [selectedCell, setSelectedCell] = useState<{
+    driver: DerivedDriver;
+    lap: DerivedLap | undefined;
+    lapNumber: number;
+    value: number | null;
+  } | null>(null);
+  const maxLap = Math.max(1, ...series.flatMap((driver) => driver.laps.map((lap) => lap.lapNumber)));
+  const laps = Array.from({ length: maxLap }, (_, index) => index + 1);
+  const values = series.flatMap((driver) =>
+    driver.laps.flatMap((lap) => {
+      const value = lapMetricValue(lap, displayMode);
+      return value === null || lap.flagged ? [] : [value];
+    })
+  ).sort((a, b) => a - b);
+  const min = values.length ? values[Math.floor((values.length - 1) * 0.05)] : 0;
+  const max = values.length ? values[Math.ceil((values.length - 1) * 0.95)] : 1;
+  const range = Math.max(0.0001, max - min);
+  const lowerIsBetter = displayMode === "time";
+
+  return <div className="race-matrix-section">
+    <div className="race-matrix-explainer">
+      <strong>{displayMode === "time" ? "Lower time is faster" : "Higher is stronger"}</strong>
+      <span>Each column is a race lap. Grey cells are retained laps without a verified measurement.</span>
+    </div>
+    <div className="race-matrix-scroll" tabIndex={0} aria-label={`Race lap matrix for turn ${cornerKey}`}>
+      <div
+        className="race-matrix"
+        style={{ gridTemplateColumns: `132px repeat(${laps.length}, 48px)` }}
+      >
+        <div className="race-matrix-corner">TURN {cornerKey}</div>
+        {laps.map((lapNumber) => <div className="race-matrix-lap-head" key={`head-${lapNumber}`}>L{lapNumber}</div>)}
+        {series.map((driver) => <div className="race-matrix-row" key={`row-${driver.driverNumber}`}>
+          <div
+            className="race-matrix-driver"
+            style={{ "--driver-color": driver.color } as React.CSSProperties}
+          >
+            <i />
+            <span><strong>{driver.driver?.name_acronym ?? driver.driverNumber}</strong><small>{driver.driver?.team_name ?? "Team unavailable"}</small></span>
+          </div>
+          {laps.map((lapNumber) => {
+            const lap = driver.laps.find((candidate) => candidate.lapNumber === lapNumber);
+            const value = lap ? lapMetricValue(lap, displayMode) : null;
+            const status = lap ? statusLabel(lap.measurement) : "NO TIMED LAP";
+            const performance = value === null
+              ? null
+              : lowerIsBetter
+                ? 1 - Math.max(0, Math.min(1, (value - min) / range))
+                : Math.max(0, Math.min(1, (value - min) / range));
+            const hue = performance === null ? 0 : 26 + performance * 142;
+            const background = performance === null ? undefined : `hsl(${hue.toFixed(0)} 62% 84%)`;
+            const shortValue = value === null
+              ? "—"
+              : displayMode === "time"
+                ? value.toFixed(2)
+                : displayMode === "acceleration"
+                  ? value.toFixed(1)
+                  : `${value >= 0 ? "+" : ""}${value.toFixed(0)}`;
+            const context = lap?.flagged ? "PIT / NEUTRALISED" : "";
+            const title = [
+              `${driver.driver?.name_acronym ?? driver.driverNumber} · Lap ${lapNumber} · Turn ${cornerKey}`,
+              value === null ? status : metricLabel(value, displayMode),
+              lap ? `${lap.compound ?? "TYRE N/A"} · apex ${lap.measurement?.apex_speed_kph?.toFixed(1) ?? "—"} kph` : "",
+              context,
+            ].filter(Boolean).join("\n");
+            const isSelected = selectedCell?.driver.driverNumber === driver.driverNumber
+              && selectedCell.lapNumber === lapNumber;
+            return <button
+              type="button"
+              className={`race-matrix-cell ${value === null ? "unavailable" : ""} ${lap?.flagged ? "context" : ""}`}
+              style={background ? { background } : undefined}
+              title={title}
+              aria-label={title.replaceAll("\n", ", ")}
+              aria-pressed={isSelected}
+              onClick={() => setSelectedCell({ driver, lap, lapNumber, value })}
+              key={`${driver.driverNumber}-${lapNumber}`}
+            >{shortValue}</button>;
+          })}
+        </div>)}
+      </div>
+    </div>
+    <div className="race-matrix-legend">
+      <span className="faster" /> <b>{lowerIsBetter ? "Faster" : "Stronger"}</b>
+      <span className="middle" /> <b>Middle</b>
+      <span className="slower" /> <b>{lowerIsBetter ? "Slower" : "Weaker"}</b>
+      <span className="missing" /> <b>Unavailable</b>
+      <span className="context" /> <b>Pit / neutralised</b>
+    </div>
+    <div className="race-matrix-selection" aria-live="polite">
+      {selectedCell ? <>
+        <span>Selected lap</span>
+        <strong style={{ "--driver-color": selectedCell.driver.color } as React.CSSProperties}>
+          <i />{selectedCell.driver.driver?.name_acronym ?? selectedCell.driver.driverNumber} · L{selectedCell.lapNumber}
+        </strong>
+        <b>{selectedCell.value === null ? statusLabel(selectedCell.lap?.measurement) || "NO TIMED LAP" : metricLabel(selectedCell.value, displayMode)}</b>
+        <small>{selectedCell.lap
+          ? `${selectedCell.lap.compound ?? "TYRE N/A"} · apex ${selectedCell.lap.measurement?.apex_speed_kph?.toFixed(1) ?? "—"} kph${selectedCell.lap.flagged ? " · PIT / NEUTRALISED" : ""}`
+          : "No timed lap recorded for this driver"}</small>
+      </> : <><span>Lap detail</span><strong>Select any cell</strong><small>The exact time, tyre, apex speed and lap status will appear here.</small></>}
+    </div>
+  </div>;
+}
+
 export function RaceAccelerationView({
   active,
   drivers,
@@ -351,7 +477,8 @@ export function RaceAccelerationView({
   sessionName: string;
 }) {
   const [scope, setScope] = useState<Scope>("selected");
-  const [displayMode, setDisplayMode] = useState<DisplayMode>("acceleration");
+  const [displayMode, setDisplayMode] = useState<DisplayMode>("time");
+  const [viewMode, setViewMode] = useState<RaceViewMode>("matrix");
   const [data, setData] = useState<RaceAccelerationResponse | null>(null);
   const [selectedCorner, setSelectedCorner] = useState("");
   const [loading, setLoading] = useState(false);
@@ -466,11 +593,17 @@ export function RaceAccelerationView({
 
       <section className="chart-panel race-acceleration-panel">
         <div className="panel-heading">
-          <div><p className="eyebrow">Corner exit · Race evolution</p><h2>Exit acceleration to 100 kph</h2></div>
-          <div className="metric-switch race-acceleration-mode" role="group" aria-label="Race acceleration chart metric">
-            <button className={displayMode === "acceleration" ? "active" : ""} aria-pressed={displayMode === "acceleration"} onClick={() => setDisplayMode("acceleration")}>Exit acceleration</button>
-            <button className={displayMode === "time" ? "active" : ""} aria-pressed={displayMode === "time"} onClick={() => setDisplayMode("time")}>Time to 100</button>
-            <button className={displayMode === "tyre_delta" ? "active" : ""} aria-pressed={displayMode === "tyre_delta"} onClick={() => setDisplayMode("tyre_delta")}>Tyre-run change</button>
+          <div><p className="eyebrow">Corner exit · Race evolution</p><h2>Apex to 100 kph by race lap</h2></div>
+          <div className="race-acceleration-controls">
+            <div className="acceleration-view-switch" role="group" aria-label="Race acceleration display">
+              <button className={viewMode === "matrix" ? "active" : ""} aria-pressed={viewMode === "matrix"} onClick={() => setViewMode("matrix")}>Lap matrix</button>
+              <button className={viewMode === "trend" ? "active" : ""} aria-pressed={viewMode === "trend"} onClick={() => setViewMode("trend")}>Trend chart</button>
+            </div>
+            <div className="metric-switch race-acceleration-mode" role="group" aria-label="Race acceleration metric">
+              <button className={displayMode === "time" ? "active" : ""} aria-pressed={displayMode === "time"} onClick={() => setDisplayMode("time")}>Time to 100</button>
+              <button className={displayMode === "acceleration" ? "active" : ""} aria-pressed={displayMode === "acceleration"} onClick={() => setDisplayMode("acceleration")}>Exit rate</button>
+              <button className={displayMode === "tyre_delta" ? "active" : ""} aria-pressed={displayMode === "tyre_delta"} onClick={() => setDisplayMode("tyre_delta")}>Vs stint start</button>
+            </div>
           </div>
         </div>
         <div className="acceleration-corner-tabs" role="tablist" aria-label="Race acceleration corner">
@@ -493,10 +626,14 @@ export function RaceAccelerationView({
             </button>;
           })}
         </div>
-        {measuredLaps ? <RaceAccelerationChart cornerKey={selectedCorner} displayMode={displayMode} series={derived} /> : <div className="chart-loading chart-empty">
+        {measuredLaps && viewMode === "matrix"
+          ? <RaceAccelerationMatrix key={`${selectedCorner}-${displayMode}`} cornerKey={selectedCorner} displayMode={displayMode} series={derived} />
+          : measuredLaps
+            ? <RaceAccelerationChart cornerKey={selectedCorner} displayMode={displayMode} series={derived} />
+            : <div className="chart-loading chart-empty">
           <AlertCircle /><span>This corner does not produce a verified minimum-speed-to-100 kph event in the available race telemetry.</span>
         </div>}
-        <div className="chart-footnote"><ShieldCheck size={14} /><span>Timing starts at that lap’s measured minimum speed inside the selected turn window and ends at the interpolated 100 kph crossing. A gap means the apex was already above 100 kph, the car did not reach 100 before leaving the window, or the speed channel failed validation. Hover any lap to compare every visible driver with tyre and lap-status context.</span></div>
+        <div className="chart-footnote"><ShieldCheck size={14} /><span>Timing starts at that lap’s measured minimum speed inside the selected turn window and ends at the interpolated 100 kph crossing. Every race-lap column is retained. Hover or focus a cell for its exact value, tyre and status; a grey cell is an explicit data gap, not a zero.</span></div>
       </section>
 
       <section className="race-acceleration-insights">

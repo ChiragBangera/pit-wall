@@ -31,6 +31,7 @@ type AccelerationResponse = AccelerationAnalysisResult & {
 };
 
 type Scope = "all" | "selected";
+type FastestViewMode = "table" | "bars";
 export type AnalysisMode = "fastest" | "race";
 
 const BAND_LABELS: Record<AccelerationBandKey, string> = {
@@ -167,6 +168,72 @@ function AccelerationBarChart({
   return <div className="acceleration-chart" style={{ height: `${Math.max(420, ranked.length * 31 + 100)}px` }} ref={chartRef} />;
 }
 
+function AccelerationComparisonTable({
+  band,
+  data,
+  drivers,
+}: {
+  band: AccelerationBandKey;
+  data: AccelerationDriverResult[];
+  drivers: Driver[];
+}) {
+  const ranked = [...data].sort((a, b) => {
+    const aTime = bandResult(a, band)?.time_s ?? Number.POSITIVE_INFINITY;
+    const bTime = bandResult(b, band)?.time_s ?? Number.POSITIVE_INFINITY;
+    return aTime - bTime || a.lap_duration - b.lap_duration;
+  });
+  const leader = ranked.flatMap((result) => {
+    const time = bandResult(result, band)?.time_s;
+    return time === null || time === undefined ? [] : [time];
+  })[0] ?? null;
+
+  return <div className="acceleration-comparison-table-wrap">
+    <table className="acceleration-comparison-table">
+      <thead><tr>
+        <th>Rank</th>
+        <th>Driver</th>
+        <th>Lap</th>
+        <th>{BAND_LABELS[band]} time</th>
+        <th>Gap to best</th>
+        <th>Complete runs</th>
+        <th>Telemetry quality</th>
+      </tr></thead>
+      <tbody>
+        {ranked.map((result) => {
+          const driver = getDriver(drivers, result.driver_number);
+          const metric = bandResult(result, band);
+          const time = metric?.time_s ?? null;
+          const measuredRank = time === null
+            ? null
+            : ranked.filter((candidate) => {
+              const candidateTime = bandResult(candidate, band)?.time_s;
+              return candidateTime !== null && candidateTime !== undefined;
+            }).findIndex((candidate) => candidate.driver_number === result.driver_number) + 1;
+          return <tr key={result.driver_number}>
+            <td>{measuredRank ?? "—"}</td>
+            <td>
+              <span className="acceleration-table-driver" style={{ "--driver-color": teamColor(driver) } as React.CSSProperties}>
+                <i />
+                <strong>{driver?.name_acronym ?? result.driver_number}</strong>
+                <small>{driver?.team_name ?? "Team unavailable"}</small>
+              </span>
+            </td>
+            <td>{lapLabel(result)}</td>
+            <td className="acceleration-table-value">{time === null ? "Unavailable" : `${time.toFixed(3)}s`}</td>
+            <td>{time === null || leader === null
+              ? "—"
+              : time - leader < 0.0005
+                ? "BEST"
+                : `+${(time - leader).toFixed(3)}s`}</td>
+            <td>{metric?.event_count ?? 0}</td>
+            <td><span className={result.quality.score >= 90 ? "quality-good" : "quality-limited"}>{result.quality.score}/100</span></td>
+          </tr>;
+        })}
+      </tbody>
+    </table>
+  </div>;
+}
+
 function BandLeaderboard({
   band,
   data,
@@ -234,6 +301,7 @@ export function AccelerationAnalysisView({
 }) {
   const [scope, setScope] = useState<Scope>("all");
   const [selectedBand, setSelectedBand] = useState<AccelerationBandKey>("100-200");
+  const [fastestViewMode, setFastestViewMode] = useState<FastestViewMode>("table");
   const [data, setData] = useState<AccelerationResponse | null>(null);
   const [selectedCorner, setSelectedCorner] = useState("");
   const [loading, setLoading] = useState(false);
@@ -323,6 +391,14 @@ export function AccelerationAnalysisView({
       </div>
     </section>
 
+    <section className="message-card acceleration-data-note">
+      <ShieldCheck />
+      <div>
+        <strong>Source and confidence</strong>
+        <p>The raw speed channel comes from Formula 1 live timing. FastF1 and OpenF1 expose the same public feed, so this view keeps original samples, validates each event, and shows gaps instead of inventing a smoother result.</p>
+      </div>
+    </section>
+
     {analysisMode === "race" ? <RaceAccelerationView
       active={active && analysisMode === "race"}
       drivers={drivers}
@@ -371,15 +447,23 @@ export function AccelerationAnalysisView({
 
       <section className="chart-panel acceleration-main-panel">
         <div className="panel-heading">
-          <div><p className="eyebrow">Lap-level ranking</p><h2>Acceleration ladder</h2></div>
-          <div className="acceleration-band-switch" role="group" aria-label="Acceleration speed band">
-            {(["0-100", "100-200", "200-300"] as AccelerationBandKey[]).map((band) =>
-              <button type="button" className={selectedBand === band ? "active" : ""} aria-pressed={selectedBand === band} onClick={() => setSelectedBand(band)} key={band}>{BAND_LABELS[band]}</button>
-            )}
+          <div><p className="eyebrow">Lap-level comparison</p><h2>{BAND_LABELS[selectedBand]} kph speed band</h2></div>
+          <div className="acceleration-panel-controls">
+            <div className="acceleration-view-switch" role="group" aria-label="Acceleration comparison display">
+              <button type="button" className={fastestViewMode === "table" ? "active" : ""} aria-pressed={fastestViewMode === "table"} onClick={() => setFastestViewMode("table")}>Table</button>
+              <button type="button" className={fastestViewMode === "bars" ? "active" : ""} aria-pressed={fastestViewMode === "bars"} onClick={() => setFastestViewMode("bars")}>Bars</button>
+            </div>
+            <div className="acceleration-band-switch" role="group" aria-label="Acceleration speed band">
+              {(["0-100", "100-200", "200-300"] as AccelerationBandKey[]).map((band) =>
+                <button type="button" className={selectedBand === band ? "active" : ""} aria-pressed={selectedBand === band} onClick={() => setSelectedBand(band)} key={band}>{BAND_LABELS[band]}</button>
+              )}
+            </div>
           </div>
         </div>
-        <AccelerationBarChart band={selectedBand} data={data.drivers} drivers={drivers} />
-        <div className="chart-footnote"><CheckCircle2 size={14} /><span>Each bar is the fastest complete, uninterrupted {BAND_LABELS[selectedBand]} kph event on that exact lap. Lower is better. Braking, timing gaps, frozen channels, values outside their published ranges, and physically impossible speed changes invalidate an event rather than being interpolated through.</span></div>
+        {fastestViewMode === "table"
+          ? <AccelerationComparisonTable band={selectedBand} data={data.drivers} drivers={drivers} />
+          : <AccelerationBarChart band={selectedBand} data={data.drivers} drivers={drivers} />}
+        <div className="chart-footnote"><CheckCircle2 size={14} /><span>Time is measured across the fastest complete, uninterrupted {BAND_LABELS[selectedBand]} kph event on that exact lap. Lower is better. Missing runs stay visible as unavailable; braking, frozen channels and invalid speed changes are never filled in.</span></div>
       </section>
 
       <section className="corner-panel acceleration-corner-panel">

@@ -60,6 +60,11 @@ test("acceleration analysis exposes all-lap scopes and validated speed bands", a
   assert.match(source, /Flying laps do not start from standstill/);
   assert.match(source, /Limited speed-channel coverage/);
   assert.match(source, /Missing drivers are not estimated or filled in/);
+  assert.match(source, /FastF1 and OpenF1 expose the same public feed/);
+  assert.match(source, /AccelerationComparisonTable/);
+  assert.match(source, />Table<\/button>/);
+  assert.match(source, />Bars<\/button>/);
+  assert.match(source, /AccelerationBarChart/);
 });
 
 test("race acceleration preserves all laps and separates observed change from tyre claims", async () => {
@@ -75,6 +80,12 @@ test("race acceleration preserves all laps and separates observed change from ty
   assert.match(source, /Pit and neutralised laps are flagged and kept visible/);
   assert.match(source, /Points are never joined across missing telemetry/);
   assert.match(source, /not a tyre-only claim/);
+  assert.match(source, /RaceAccelerationMatrix/);
+  assert.match(source, />Lap matrix<\/button>/);
+  assert.match(source, />Trend chart<\/button>/);
+  assert.match(source, /RaceAccelerationChart/);
+  assert.match(source, /Every race-lap column is retained/);
+  assert.match(source, /NO TIMED LAP/);
 });
 
 test("repository includes a one-command first run", async () => {
