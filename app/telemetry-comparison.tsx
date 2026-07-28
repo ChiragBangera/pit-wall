@@ -14,6 +14,7 @@ import {
   type RacePaceDriver,
   type RacePaceFilter,
 } from "./race-pace-chart";
+import { AccelerationAnalysisView, type AnalysisMode } from "./acceleration-analysis-view";
 
 type Envelope<T> = { source: string; fetchedAt: string; data: T };
 type Session = {
@@ -79,7 +80,7 @@ type CornerBattle = {
 };
 type InputTotals = { brake: number; throttle: number };
 type ChartMetric = "inputs" | "speed";
-type ViewMode = "telemetry" | "pace";
+type ViewMode = "telemetry" | "pace" | "acceleration";
 type SectorSummary = { boundary: number | null; number: number; times: Array<number | null> };
 type CircuitPoint = [number, number];
 type DominanceOwner = number | "tie" | "unavailable";
@@ -1247,6 +1248,7 @@ export function TelemetryComparison() {
   const [fetchedAt, setFetchedAt] = useState("");
   const [chartMetric, setChartMetric] = useState<ChartMetric>("inputs");
   const [viewMode, setViewMode] = useState<ViewMode>("telemetry");
+  const [accelerationMode, setAccelerationMode] = useState<AnalysisMode>("fastest");
   const [paceFilter, setPaceFilter] = useState<RacePaceFilter>("all");
   const [shareStatus, setShareStatus] = useState<"idle" | "rendering" | "saved" | "error">("idle");
   const [loading, setLoading] = useState(true);
@@ -1256,6 +1258,7 @@ export function TelemetryComparison() {
   const forceFastestOnNextSession = useRef(false);
   const socialCardRef = useRef<HTMLDivElement>(null);
   const viewModeRef = useRef<ViewMode>(viewMode);
+  const accelerationModeRef = useRef<AnalysisMode>(accelerationMode);
 
   const selectedSession = sessions.find((session) => String(session.session_key) === sessionKey);
   const comparisons = useMemo<Comparison[]>(() => {
@@ -1285,12 +1288,17 @@ export function TelemetryComparison() {
     if (requestedSeason && AVAILABLE_SEASONS.includes(requestedSeason)) setSeason(requestedSeason);
     if (initialQuery.current.get("metric") === "speed") setChartMetric("speed");
     if (initialQuery.current.get("view") === "pace") setViewMode("pace");
+    if (initialQuery.current.get("view") === "acceleration") setViewMode("acceleration");
     if (initialQuery.current.get("pace") === "clean") setPaceFilter("clean");
   }, []);
 
   useEffect(() => {
     viewModeRef.current = viewMode;
   }, [viewMode]);
+
+  useEffect(() => {
+    accelerationModeRef.current = accelerationMode;
+  }, [accelerationMode]);
 
   useEffect(() => {
     if (selections.length) selectionMemory.current = selections;
@@ -1308,7 +1316,15 @@ export function TelemetryComparison() {
         setSessions(response.data);
         const requested = forceFastestOnNextSession.current ? null : initialQuery.current?.get("session");
         const requestedSession = response.data.find((session) => String(session.session_key) === requested);
-        const next = requestedSession ?? response.data[0];
+        const accelerationDefault = viewModeRef.current === "acceleration"
+          ? response.data.find((session) => accelerationModeRef.current === "race"
+            ? /^(race|sprint)$/i.test(session.session_name.trim())
+            : /qualifying/i.test(session.session_name))
+          : undefined;
+        const next = requestedSession ?? accelerationDefault ?? response.data[0];
+        if (viewModeRef.current === "acceleration" && next) {
+          setAccelerationMode(/^(race|sprint)$/i.test(next.session_name.trim()) ? "race" : "fastest");
+        }
         setSessionKey(next ? String(next.session_key) : "");
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not load sessions");
@@ -1521,6 +1537,11 @@ export function TelemetryComparison() {
       }];
     });
   }, [selections, drivers, laps]);
+  const accelerationSelectedLaps = useMemo(
+    () => comparisons.map((item) => ({ color: item.color, driver: item.driver, lap: item.lap })),
+    [comparisons],
+  );
+
   const updateSelection = (index: number, patch: Partial<Selection>) => {
     setSelections((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item));
   };
@@ -1543,6 +1564,10 @@ export function TelemetryComparison() {
   const changeSession = (nextSessionKey: string) => {
     if (nextSessionKey === sessionKey) return;
     resetToFastestForSessionChange();
+    if (viewMode === "acceleration") {
+      const nextSession = sessions.find((session) => String(session.session_key) === nextSessionKey);
+      setAccelerationMode(nextSession && /^(race|sprint)$/i.test(nextSession.session_name.trim()) ? "race" : "fastest");
+    }
     setSessionKey(nextSessionKey);
   };
   const shareReady = viewMode === "pace"
@@ -1635,13 +1660,21 @@ export function TelemetryComparison() {
         <div>
           <p className="eyebrow">{viewMode === "pace"
             ? "Race pace · Lap-by-lap analysis"
-            : "Driver inputs · Multi-lap analysis"}</p>
+            : viewMode === "acceleration"
+              ? accelerationMode === "race" ? "Acceleration · Race evolution" : "Acceleration · Lap and corner analysis"
+              : "Driver inputs · Multi-lap analysis"}</p>
           <h1>{viewMode === "pace"
             ? "Lap-by-lap race pace"
-            : "Throttle & braking comparison"}</h1>
+            : viewMode === "acceleration"
+              ? accelerationMode === "race" ? "Race acceleration analysis" : "Acceleration analysis"
+              : "Throttle & braking comparison"}</h1>
           <p>{viewMode === "pace"
             ? "Compare every timed lap for the selected drivers, with tyre and pit-cycle context."
-            : "Layer up to four drivers, choose a specific lap or each driver's session best, and compare inputs with tyre context."}</p>
+            : viewMode === "acceleration"
+              ? accelerationMode === "race"
+                ? "Track verified corner-exit acceleration across the race without joining missing telemetry or confusing a different apex speed with stronger acceleration."
+                : "Rank verified 0–100, 100–200 and 200–300 kph runs across exact laps, every driver's session best, and individual corner exits."
+              : "Layer up to four drivers, choose a specific lap or each driver's session best, and compare inputs with tyre context."}</p>
         </div>
         <div className="freshness"><Activity size={16} /><span>{fetchedAt ? `Updated ${new Date(fetchedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Waiting for telemetry"}</span></div>
       </section>
@@ -1652,6 +1685,17 @@ export function TelemetryComparison() {
         </button>
         <button type="button" className={viewMode === "pace" ? "active" : ""} aria-current={viewMode === "pace" ? "page" : undefined} onClick={() => setViewMode("pace")}>
           <span>Race pace</span><small>Lap time by lap number</small>
+        </button>
+        <button
+          type="button"
+          className={viewMode === "acceleration" ? "active" : ""}
+          aria-current={viewMode === "acceleration" ? "page" : undefined}
+          onClick={() => {
+            setViewMode("acceleration");
+            setAccelerationMode(selectedSession && /^(race|sprint)$/i.test(selectedSession.session_name.trim()) ? "race" : "fastest");
+          }}
+        >
+          <span>Acceleration</span><small>Speed bands and corner exits</small>
         </button>
       </nav>
 
@@ -1668,7 +1712,7 @@ export function TelemetryComparison() {
 
       <section className="comparison-builder">
         <div className="section-heading">
-          <div><p className="eyebrow">Comparison set</p><h2>{viewMode === "pace" ? "Drivers" : "Drivers and laps"}</h2></div>
+          <div><p className="eyebrow">Comparison set</p><h2>{viewMode === "pace" || (viewMode === "acceleration" && accelerationMode === "race") ? "Drivers" : "Drivers and laps"}</h2></div>
           <span className="selection-count">{selections.length} of {MAX_DRIVERS} drivers</span>
         </div>
         <div className="driver-grid">
@@ -1684,14 +1728,14 @@ export function TelemetryComparison() {
               <article className="driver-card" style={{ "--driver-color": color, "--driver-ink": driverColorInk(color) } as React.CSSProperties} key={`${index}-${selection.driverNumber}`}>
                 <div className="driver-card-top"><span className="driver-index">{index + 1}</span><strong>{driver?.name_acronym ?? "Driver"}</strong>{selections.length > 2 ? <button className="icon-button" onClick={() => setSelections((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`Remove ${driver?.full_name ?? "driver"}`}><X size={15} /></button> : null}</div>
                 <Picker label="Driver" value={selection.driverNumber} options={options.map((item) => ({ value: String(item.driver_number), label: `${item.name_acronym} · ${item.team_name}` }))} onChange={(driverNumber) => updateSelection(index, { driverNumber, lapMode: "fastest", lapNumber: "" })} />
-                {viewMode !== "pace" ? <>
+                {viewMode === "telemetry" || (viewMode === "acceleration" && accelerationMode === "fastest") ? <>
                   <div className="lap-mode" aria-label={`Lap choice for ${driver?.name_acronym ?? "driver"}`}>
                     <button className={selection.lapMode === "fastest" ? "active" : ""} onClick={() => updateSelection(index, { lapMode: "fastest" })}><Zap size={14} />Session fastest</button>
                     <button className={selection.lapMode === "specific" ? "active" : ""} onClick={() => updateSelection(index, { lapMode: "specific", lapNumber: selection.lapNumber || String(fastestDriverLap(laps, selection.driverNumber)?.lap_number ?? "") })}><Timer size={14} />Choose lap</button>
                   </div>
                   {selection.lapMode === "specific" ? <Picker label="Selected lap" value={selection.lapNumber} options={driverLaps(laps, selection.driverNumber).map((lap) => ({ value: String(lap.lap_number), label: formatLapOption(lap) }))} onChange={(lapNumber) => updateSelection(index, { lapNumber })} /> : null}
                   <div className="driver-result"><div><span>{comparison ? `${comparison.lap.qualifying_part ? `Q${comparison.lap.qualifying_part} · ` : ""}Lap ${comparison.lap.lap_number}` : "—"}</span><strong>{comparison ? formatLap(comparison.lap.lap_duration) : "No lap"}</strong></div><TyreBadge compound={comparison?.lap.tyre_compound ?? null} /></div>
-                  <div className="driver-usage" aria-label={`${driver?.name_acronym ?? "Driver"} lap input totals`}>
+                  {viewMode === "telemetry" ? <div className="driver-usage" aria-label={`${driver?.name_acronym ?? "Driver"} lap input totals`}>
                   <div>
                     <span>Avg throttle</span>
                     <strong>{totals ? `${totals.throttle.toFixed(1)}%` : "—"}</strong>
@@ -1702,7 +1746,11 @@ export function TelemetryComparison() {
                     <strong>{totals ? `${totals.brake.toFixed(1)}%` : "—"}</strong>
                     <i aria-hidden="true"><b style={{ width: totals ? `${totals.brake}%` : "0%" }} /></i>
                   </div>
-                  </div>
+                  </div> : <div className="pace-driver-summary acceleration-driver-summary">
+                    <div><span>Analysis lap</span><strong>{comparison ? `L${comparison.lap.lap_number}` : "—"}</strong></div>
+                    <div><span>Lap time</span><strong>{comparison ? formatLap(comparison.lap.lap_duration) : "—"}</strong></div>
+                    <small>Used when “Selected laps” is active below</small>
+                  </div>}
                 </> : <div className="pace-driver-summary">
                   <div><span>Clean / timed</span><strong>{driverLaps(laps, selection.driverNumber).filter((lap) => !lap.is_neutralised && !lap.is_pit_in_lap && !lap.is_pit_out_lap).length} / {driverLaps(laps, selection.driverNumber).length}</strong></div>
                   <div><span>Fastest</span><strong>{comparison ? formatLap(comparison.lap.lap_duration) : "—"}</strong></div>
@@ -1715,7 +1763,11 @@ export function TelemetryComparison() {
         </div>
         <p className="usage-definition">{viewMode === "pace"
           ? "The race-pace chart uses every official timed lap available for each selected driver."
-          : "Average throttle is distance-weighted pedal input. Brake active is the percentage of lap distance with the broadcast brake channel on."}</p>
+          : viewMode === "acceleration"
+            ? accelerationMode === "race"
+              ? "Driver selection applies across the complete race timeline. Individual lap pickers are intentionally hidden in race-evolution mode."
+              : "Choose exact laps here for a focused comparison, or use the all-driver control below to analyse every driver's fastest session lap automatically."
+            : "Average throttle is distance-weighted pedal input. Brake active is the percentage of lap distance with the broadcast brake channel on."}</p>
       </section>
 
       {error ? <section className="message-card error-card"><AlertCircle /><div><strong>Data unavailable</strong><p>{error}</p></div></section> : null}
@@ -1742,7 +1794,24 @@ export function TelemetryComparison() {
           ? <RacePaceChart drivers={racePaceDrivers} filter={paceFilter} />
           : <div className="chart-loading chart-empty"><AlertCircle /><span>Select at least two drivers to compare race pace.</span></div>}
         <div className="chart-footnote"><Timer size={14} /><span>All laps is the default and keeps every official timed lap. Hover to see all selected drivers in Formula timing format (m:ss.SSS), with tyre compound and highlighted neutralised or pit status. Pace laps is an optional focused view that removes yellow, safety-car, VSC, pit-cycle, and tyre-change boundary laps.</span></div>
-      </section> : <>
+      </section> : viewMode === "acceleration" ? <AccelerationAnalysisView
+        active={viewMode === "acceleration"}
+        analysisMode={accelerationMode}
+        drivers={drivers}
+        onAnalysisModeChange={setAccelerationMode}
+        season={season}
+        selectedLaps={accelerationSelectedLaps}
+        selectLatestQualifyingSession={() => {
+          const qualifying = sessions.find((session) => /^qualifying$/i.test(session.session_name.trim()));
+          if (qualifying) changeSession(String(qualifying.session_key));
+        }}
+        selectLatestRaceSession={() => {
+          const race = sessions.find((session) => /^(race|sprint)$/i.test(session.session_name.trim()));
+          if (race) changeSession(String(race.session_key));
+        }}
+        sessionKey={sessionKey}
+        sessionName={selectedSession?.session_name ?? ""}
+      /> : <>
       <section className="chart-panel">
         <div className="panel-heading">
           <div><p className="eyebrow">Full-lap overlay</p><h2>{selectedSession?.circuit_short_name ?? "Circuit telemetry"}</h2></div>
