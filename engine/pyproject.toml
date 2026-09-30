@@ -1,0 +1,50 @@
+[project]
+name = "f1engine"
+version = "0.1.0"
+description = "Local F1 data engine: ingest, align, derive, serve."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "fastapi>=0.142.2",
+    "fastf1>=3.8.3,<3.9",
+    "numpy<3",
+    "orjson>=3.12.0",
+    "pandas>=2.1.1,<3",
+    "pyarrow>=25.0.1",
+    "requests>=2.34.2",
+    "scipy<2",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[project.scripts]
+f1engine = "f1engine.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/f1engine"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+# ORJSONResponse is deprecated in FastAPI, but it is what turns NaN into null in the JSON we send; plain
+# serialisation would emit invalid JSON for missing values.
+filterwarnings = [
+  "ignore:ORJSONResponse is deprecated",
+  "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.1.1",
+    "ruff>=0.16.9",
+]

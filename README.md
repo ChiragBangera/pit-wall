@@ -1,201 +1,118 @@
-# Pole Position F1
+# Pit Wall
 
-A stateless, open-source Formula 1 telemetry and timing dashboard for comparing
-drivers, laps, acceleration, race pace, braking, and corner performance.
+A personal Formula 1 workbench that runs on your own machine. It downloads the public timing and
+telemetry for every session, checks it against the official lap and sector times, and lets you
+see which car is quick where, how two drivers differ corner by corner, how a race unfolded and
+what a circuit demands.
+
+It is built for one person who wants to understand the cars, teams, drivers and tracks, not to
+publish anything. Every number on screen has a written definition, and anything the data cannot
+support is labelled rather than filled in (see [docs/metrics.md](docs/metrics.md)).
+
+## The views
+
+| View | The question it answers |
+|---|---|
+| **Debrief** (home) | What stood out last weekend? A handful of computed facts, each linking to the chart behind it, plus the classification. |
+| **Race story** | How did the race play out? Pace ranking, tyre strategy, lap chart, gap to the leader, lap times by tyre, tyre wear with its uncertainty, pit stops, overtakes. |
+| **Cars** | Why is a car quick or slow? Each team's gap to the fastest car split into straights, slow, medium and fast corners; straight-line speed; corner speed; full-throttle acceleration by speed; grip against drag; time spent on throttle, off it and braking. |
+| **Duel** | Where does one lap beat another, and how? Speed, time gap, throttle, brake and gear on one distance axis, a track map coloured by who was quicker, and a corner table with brake point, minimum speed and throttle pick-up. Laps can come from different sessions. |
+| **Track** | What does this circuit ask of a car? An anatomy map coloured by speed, gear, braking or throttle, typical numbers for every corner, and the stretches that separate the teams. |
+| **Season** | Who is getting quicker? Standings, points through the season, qualifying gap and race-pace trend by team, teammate head to head. |
+
+Press **Command K** anywhere to jump to a view, race or session.
 
 ## Quick start
 
-Requirements: [Node.js 22](https://nodejs.org/) or newer and npm.
+Requirements: [Node.js](https://nodejs.org/) 22 or newer and [uv](https://docs.astral.sh/uv/)
+(it installs the pinned Python 3.12 for you).
 
 ```bash
-git clone <your-public-repository-url>
-cd pole-position-f1
-npm run setup
+npm run setup                 # install web and engine dependencies, once
+npm run sync -- 15            # download and analyse round 15 (every session held that weekend)
+npm run season                # build the season summary (standings, qualifying gaps, pace)
+npm run dev                   # open http://localhost:5273
 ```
 
-`npm run setup` installs the locked dependencies and starts the dashboard.
-Open <http://localhost:3000>. No database, API account, or environment file is
-required for historical analysis.
+`sync` needs the network the first time a session is prepared: about 75 MB and 15 to 40 seconds
+per session. After that everything is read from disk. To prepare the whole season, run `sync` for
+each round (`for r in $(seq 1 15); do npm run sync -- $r; done`); a full 2026 season is about
+5 GB of cache and 250 MB of derived data.
 
-For normal development after the first run:
-
-```bash
-npm run dev
-```
-
-## What it does
-
-The first view overlays
-two to four drivers' throttle and braking inputs turn by turn. Each driver can
-use a specific lap or their fastest valid lap of the session, with the actual
-tyre compound shown alongside the selection.
-
-The acceleration view compares every driver's fastest session lap or the exact
-laps selected by the user. It ranks complete 0–100, 100–200, and 200–300 km/h
-speed-band crossings and compares corner-exit acceleration using the band
-completed by the most drivers. Results are sorted with leader gaps and team
-colours. Flying laps correctly show no 0–100 result; select a race-start lap to
-measure a standing start.
-
-The race-pace view plots every timed lap for the selected drivers with lap
-number on the x-axis and official lap duration on the y-axis. Shared hover
-tooltips report every available driver in `m:ss.SSS` format with tyre, phase,
-and lap-status context. All-laps mode is the default and shows the complete
-official timeline, with neutralised and pit-cycle laps highlighted. The
-optional pace-laps mode removes official yellow, safety-car, VSC, pit, and
-tyre-change boundary laps while retaining gaps in each trace.
-
-Every complete comparison can be exported as a branded 1600×900 PNG for social
-media. The generated card includes the active chart, session context, selected
-drivers and laps, team colours, timing source, and dashboard URL without
-uploading or storing the image.
-
-Historical comparison is available for every finalized Formula 1 timing
-session from 2023 onward. Season, session, drivers, lap modes, and laps are
-encoded in the URL so a comparison can be refreshed or shared without saving
-it locally. Shared URLs preserve their explicit lap choices on first load;
-changing the season or session keeps available selected drivers and resets each
-one to their fastest valid lap in the new session. The selected analysis view
-and race-pace filter are encoded in the URL as well.
-
-Telemetry is aligned by projecting the official car-position coordinates onto
-the same circuit polyline that supplies the turn markers. Physical
-start/finish-line crossings set the lap boundaries, avoiding the variable
-delivery delay in timing messages. Qualifying laps retain their Q1, Q2, or Q3
-phase.
-
-Each selected lap also reports distance-weighted average throttle input and the
-percentage of lap distance for which the broadcast brake channel is active.
-The full-lap chart can switch in place between the throttle/brake input overlay
-and broadcast speed in km/h; the selected metric is encoded in the URL.
-All visible drivers are resampled onto a shared 0.1% distance grid so a hover
-tooltip reports every comparison series at the same point on the lap.
-Official S1, S2, and S3 timing splits are shown for each selected lap with
-best-sector deltas, and the S1/S2 and S2/S3 boundaries are marked on the chart.
-The corner contest ranks latest braking by the smallest estimated distance
-before the shared turn marker, using the midpoint between the brake channel's
-last OFF and first ON sample. Every numbered turn reconciles to an outright
-win, a near-equal tie, or a neutral no-common-onset outcome. The detailed
-four-driver table remains visible in a keyboard-accessible scroll region. A
-reusable circuit map applies the circuit provider's display rotation and colors
-equal-distance segments by the driver carrying more speed at that physical
-position. Named corners are included when an authoritative circuit-specific
-name set is available. Driver accents use official team colors, with dashed
-traces distinguishing selected teammates.
-The chart presents published circuit distance in kilometres, with measured
-circuit geometry as a fallback when published length metadata is unavailable.
-
-## Data sources
-
-- Formula 1's finalized live-timing archive for historical session discovery,
-  drivers, laps, tyre compounds, and car telemetry. Completed weekend sessions
-  remain selectable while another session is live.
-- OpenF1 for additional live and historical timing, weather, race control, and
-  radio when available.
-- Jolpica F1 for schedules, results, standings, and long-term historical data.
-- Formula 1's position channel for physical lap boundaries and track position.
-- MultiViewer circuit metadata for the circuit polyline and dynamic turn markers.
-- F1 API circuit metadata for published lap lengths.
-
-All upstream requests run server-side. Finalized archive files may use a short
-edge cache to avoid repeatedly downloading the same immutable timing stream;
-the browser never stores telemetry. The project does
-not use a database, filesystem persistence, cookies, `localStorage`, or
-`sessionStorage`.
-
-## Accuracy and source limitations
-
-- Speed-band times are interpolated estimates between adjacent Formula 1
-  broadcast speed samples, not ECU-grade measurements.
-- Only complete uninterrupted crossings are ranked. Explicit braking,
-  impossible speed changes, long timing gaps, and frozen speed channels reject
-  the affected event.
-- Formula 1 occasionally marks pedal channels as unavailable with a sentinel
-  value. Acceleration analysis continues to use an otherwise valid monotonic
-  speed trace, but never invents pedal values.
-- Some race sessions have incomplete broadcast speed coverage. The dashboard
-  shows the number of comparable drivers and recommends qualifying when a
-  full-field comparison is not supportable.
-- Corner comparisons additionally require valid official car-position
-  coordinates and circuit geometry.
+For everyday use without the dev servers: `npm run build` once, then `npm start` and open
+http://localhost:8742.
 
 ## Commands
 
 ```text
-npm run setup   Install dependencies and start the local app
-npm run dev     Start the development server
-npm run build   Create the Cloudflare-compatible production build
-npm test        Build and run the project checks
-npm run lint    Run ESLint
+npm run setup            Install dependencies (Node and Python)
+npm run dev              Engine API on :8742 and web app on :5273, both reloading on change
+npm run build            Type-check and build the web app
+npm start                Serve the built app and the API on http://127.0.0.1:8742
+npm run sync -- ROUND    Download and analyse a round   (--sessions Q,R to pick sessions, --year to change season)
+npm run derive           Rebuild corner windows and metrics from sessions already prepared (no download)
+npm run season           Rebuild the season summary from Jolpica and prepared sessions
+npm run verify -- ROUND SESSION   Print the data-quality report for one session
+npm test                 Engine tests (pytest) and web tests (vitest)
+npm run lint             ruff and eslint
+npm run typecheck        TypeScript
 ```
 
-## Gateway endpoints
+Environment variables (all optional): `F1_DATA_DIR` (default `./data`), `F1_PORT` (default 8742),
+`F1_ARCHIVE_BASE_URL`.
 
-The historical comparison uses:
+## How it works
 
 ```text
-/api/f1-archive/sessions?year=2026
-/api/f1-archive/session?year=2026&session_key=11327
-/api/f1-archive/telemetry?year=2026&session_key=11327&driver_number=3&lap_number=9
-/api/f1-archive/acceleration?year=2026&session_key=11330
+F1 live-timing archive ──┐
+FastF1 (laps, weather)   ├─► ingest ─► align to the track ─► derive ─► data/derived ─► API ─► web
+Jolpica (results)        ┘   (cached)   (verified)           (per session, per round)
 ```
 
-OpenF1 resources are available at:
+1. **Ingest.** FastF1 loads each session; feeds it does not expose (official pit stops, overtakes)
+   are read straight from the timing archive and kept on disk unchanged.
+2. **Align.** Car telemetry and GPS position arrive on slightly different clocks with timestamp
+   jitter of about a tenth of a second. Positions are projected onto one reference line per circuit,
+   laps are cut at the physical start/finish line, and each lap is pinned to its official sector and
+   lap times. Every lap gets a quality verdict; laps that cannot be verified stay out of comparisons.
+3. **Derive.** The circuit is cut into the same stretches (straights and corner windows) for every lap, so
+   stretch times add up exactly to lap time. Metrics, comparisons and team aggregates are computed once and stored.
+4. **Serve.** A small read-only API slices the stored artifacts. The web app never touches the upstream feeds.
+
+Why local: real telemetry analysis needs tens of megabytes per session and a few seconds of
+compute, which fits a disk cache on your machine and not a request-per-click web service.
+
+## Reading the numbers honestly
+
+- Car telemetry is sampled about 3.7 times a second (roughly 22 m between samples at 300 km/h), speed is
+  whole km/h and the brake is on or off. So brake points are good to about 15 m on a single lap, braking
+  deceleration is an average over the zone, and time differences under about 0.03 s per 100 m are shown as ties.
+- In 2026 the public feed carries no DRS, ERS or active-aero channel. "Off throttle" is mostly energy
+  harvesting, and gaps on straights can be energy management rather than power or drag.
+- Some sessions have incomplete position data. Those laps are flagged and left out of comparisons, never filled in.
+- Race tyre wear needs an assumed fuel effect (0.045 s per lap, shown and varied by half in both directions).
+
+## Project layout
 
 ```text
-/api/openf1/{resource}?{OpenF1 query parameters}
+engine/   Python: ingest, alignment, derivations, API (FastF1, pandas, FastAPI). Tests in engine/tests.
+web/      Vite, React, TypeScript, ECharts. Tests beside the code (*.test.ts).
+data/     Everything downloaded or derived (git-ignored): raw-feeds/, fastf1-cache/, derived/
+docs/     architecture.md (decisions), metrics.md (definitions and validation), design.md
 ```
 
-Example:
+The cache under `data/fastf1-cache` can be deleted once sessions are derived; the derived data does
+not depend on it, but re-deriving a session from scratch would download it again.
 
-```text
-/api/openf1/car_data?session_key=latest&driver_number=4
-```
+## Troubleshooting
 
-Jolpica routes are available at:
-
-```text
-/api/jolpica/{Jolpica path}
-```
-
-Example:
-
-```text
-/api/jolpica/current/driverstandings.json
-```
-
-Responses use a consistent envelope:
-
-```json
-{
-  "source": "openf1",
-  "fetchedAt": "2026-07-17T00:00:00.000Z",
-  "data": []
-}
-```
-
-Optional environment variables:
-
-```text
-F1_ARCHIVE_BASE_URL=https://livetiming.formula1.com/static
-OPENF1_BASE_URL=https://api.openf1.org/v1
-OPENF1_TOKEN_URL=https://api.openf1.org/token
-OPENF1_USERNAME=
-OPENF1_PASSWORD=
-JOLPICA_BASE_URL=https://api.jolpi.ca/ergast/f1
-MULTIVIEWER_BASE_URL=https://api.multiviewer.app/api/v1
-```
-
-OpenF1 normally provides historical data from 2023 onward without
-authentication. During a live F1 session it temporarily restricts all API
-access, including past sessions. `OPENF1_USERNAME` and `OPENF1_PASSWORD` are
-optional server-only secrets for uninterrupted access; the gateway exchanges
-them for a short-lived token held only in process memory. No token or telemetry
-is persisted.
+- *"This session has not been prepared yet"* – run `npm run sync -- ROUND`.
+- *A session shows few laps or "unverified"* – the archive had gaps (for example Monaco 2026 has partial position data). The quality badge on each lap says how well it matched official times.
+- *Port in use* – set `F1_PORT` (engine) and `PORT` (web dev server).
+- *Sync failed midway* – it is safe to run again; finished sessions are overwritten, not duplicated.
 
 ## Disclaimer
 
-Pole Position F1 is an independent, unofficial hobby project and is not
-affiliated with Formula 1, the FIA, any team, or any data provider. Formula 1,
-F1, team names, driver names, circuit names, and related marks belong to their
-respective owners.
+Pit Wall is an independent hobby project. It is not affiliated with Formula 1, the FIA, any team or any
+data provider. Formula 1, team, driver and circuit names belong to their owners. Data comes from the
+public live-timing archive, FastF1 and Jolpica and is used for personal analysis.

@@ -1,0 +1,146 @@
+@import "tailwindcss";
+@import "@fontsource-variable/archivo/wdth.css";
+@import "@fontsource-variable/archivo/standard.css";
+
+/* Design tokens. Chrome is monochrome; chroma belongs to data. See docs/design.md. */
+:root {
+  --paper: #e9edf1;
+  --sheet: #f7f9fa;
+  --ink: #16212c;
+  --ink-2: #44525f;
+  --ink-3: #5a6876;
+  --rule: #d0d8df;
+  --rule-strong: #b4bfc9;
+  --on-ink: #f7f9fa;
+
+  --good: #1f7a46;
+  --warn: #8a5200;
+  --bad: #b3261e;
+
+  --shadow-float: 0 8px 28px rgb(22 33 44 / 0.16);
+  /* Stretch types: straights, slow, medium, fast corners (categorical slots 1-4). */
+  --viz-1: #2a78d6;
+  --viz-2: #eb6834;
+  --viz-3: #1baf7a;
+  --viz-4: #eda100;
+  --on-viz-2: #16212c;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0f161d;
+    --sheet: #16202a;
+    --ink: #e7edf3;
+    --ink-2: #a6b2bf;
+    --ink-3: #8694a3;
+    --rule: #26323e;
+    --rule-strong: #3a4957;
+    --on-ink: #0f161d;
+    --good: #5fc58a;
+    --warn: #e0a24a;
+    --bad: #f0786f;
+    --shadow-float: 0 8px 28px rgb(0 0 0 / 0.5);
+    --viz-1: #3987e5;
+    --viz-2: #d95926;
+    --viz-3: #199e70;
+    --viz-4: #c98500;
+    --on-viz-2: #06090d;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --paper: #0f161d;
+  --sheet: #16202a;
+  --ink: #e7edf3;
+  --ink-2: #a6b2bf;
+  --ink-3: #8694a3;
+  --rule: #26323e;
+  --rule-strong: #3a4957;
+  --on-ink: #0f161d;
+  --good: #5fc58a;
+  --warn: #e0a24a;
+  --bad: #f0786f;
+  --shadow-float: 0 8px 28px rgb(0 0 0 / 0.5);
+  --viz-1: #3987e5;
+  --viz-2: #d95926;
+  --viz-3: #199e70;
+  --viz-4: #c98500;
+  --on-viz-2: #06090d;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-on-ink: var(--on-ink);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+  --text-axis: 12px;
+  --text-ui: 13px;
+  --text-body: 15px;
+  --text-section: 18px;
+  --text-title: 26px;
+  --text-hero: 40px;
+}
+
+@layer base {
+  html {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    margin: 0;
+    min-height: 100vh;
+  }
+  h1, h2, h3 {
+    font-stretch: 78%;
+    font-weight: 650;
+    letter-spacing: 0.005em;
+    margin: 0;
+  }
+  button, select, input {
+    font: inherit;
+    color: inherit;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+  [data-section] {
+    scroll-margin-top: 3.5rem;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+  ::selection {
+    background: var(--ink);
+    color: var(--on-ink);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility condensed {
+  font-stretch: 78%;
+}
