@@ -3,20 +3,21 @@ import { useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { buildAccelOption, buildGapOption, buildTradeoffOption } from "@/charts/cars-options";
 import { Chart } from "@/charts/Chart";
-import { readPalette } from "@/charts/palette";
+import { usePalette } from "@/charts/usePalette";
 import { ChartTable } from "@/components/ChartTable";
 import { CoverageNotice } from "@/components/CoverageNotice";
 import { PageNav } from "@/components/PageNav";
 import { MetricTable, type Column } from "@/components/MetricTable";
 import { QueryProblem } from "@/components/QueryProblem";
+import { SectionHead } from "@/components/SectionHead";
+import { Segmented } from "@/components/Segmented";
 import { Loading } from "@/components/Status";
+import { TeamDot } from "@/components/TeamDot";
 import { carsQuery } from "@/lib/api";
 import { formatDelta } from "@/lib/format";
-import { onGround } from "@/lib/colors";
 import { useTheme } from "@/lib/theme";
 import type { CarTeam, SessionCode } from "@/lib/types";
-
-const YEAR = 2026;
+import { YEAR } from "@/lib/year";
 
 const STRAIGHT_COLUMNS: Column[] = [
   { key: "top", label: "Top speed", unit: "km/h", get: (t) => t.top_speed, better: "high", note: "Highest speed on the lap from car telemetry" },
@@ -50,7 +51,7 @@ export function CarsPage() {
   const cars = useQuery(carsQuery(YEAR, round, code, basisParam));
   const data = cars.data;
 
-  const pal = useMemo(() => (data ? readPalette() : null), [data, theme]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pal = usePalette(data != null);
   const gap = useMemo(() => (data && pal ? buildGapOption(data.teams, data.labels, pal, theme) : null), [data, pal, theme]);
   const tradeoff = useMemo(() => (data && pal ? buildTradeoffOption(data.teams, pal, theme) : null), [data, pal, theme]);
   const [accelRelative, setAccelRelative] = useState(true);
@@ -74,24 +75,18 @@ export function CarsPage() {
           : "Each team is its drivers' representative race laps (within 3% of their best clean lap), so this is race pace, not one lap."}
       </p>
       <CoverageNotice coverage={data.coverage} />
-      <div role="group" aria-label="Basis" className="mt-4 inline-flex rounded-md border border-rule-strong p-0.5 text-[13px]">
-        {(["best", "median"] as const).map((b) => (
-          <button
-            key={b}
-            type="button"
-            aria-pressed={basis === b}
-            onClick={() => setParams({ basis: b })}
-            className={`h-8 rounded px-3 ${basis === b ? "bg-ink text-on-ink" : "text-ink-2 hover:text-ink"}`}
-          >
-            {b === "best" ? "Fastest lap" : "Clean-lap pace"}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        label="Basis"
+        className="mt-4"
+        options={[{ value: "best", label: "Fastest lap" }, { value: "median", label: "Clean-lap pace" }] as const}
+        value={basis}
+        onChange={(b) => setParams({ basis: b })}
+      />
 
       <PageNav items={[{ id: "quickest", label: "Quickest where" }, { id: "gap", label: "Gap by stretch" }, { id: "straights", label: "Straight-line speed" }, { id: "corners", label: "Corner speed" }, { id: "grip", label: "Grip against drag" }, { id: "acceleration", label: "Acceleration" }, { id: "time-spent", label: "Time spent" }]} />
 
       <section id="quickest" data-section className="mt-8" aria-label="Who is quickest where">
-        <h2 className="text-[18px]">Who is quickest where</h2>
+        <SectionHead title="Who is quickest where" />
         <ul className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-2 text-[14px] sm:grid-cols-2">
           {leaders.map(({ label, found }, k) =>
             found ? (
@@ -108,10 +103,10 @@ export function CarsPage() {
       </section>
 
       <section id="gap" data-section className="mt-10" aria-label="Gap to the fastest car">
-        <h2 className="text-[18px]">{`Gap to ${reference?.team}, by kind of stretch`}</h2>
-        <p className="mt-1 mb-3 max-w-[75ch] text-[12px] text-ink-2">
-          Bars to the right are time lost to the fastest car on that kind of stretch, bars to the left are time gained; the diamond is the net gap, which matches the lap-time difference.
-        </p>
+        <SectionHead
+          title={`Gap to ${reference?.team}, by kind of stretch`}
+          note="Bars to the right are time lost to the fastest car on that kind of stretch, bars to the left are time gained; the diamond is the net gap, which matches the lap-time difference."
+        />
         <div className="mb-2 flex flex-wrap gap-x-5 gap-y-1 text-[12px] text-ink-2">
           {data.labels.map((l, k) => (
             <span key={l} className="flex items-center gap-1.5">
@@ -135,39 +130,44 @@ export function CarsPage() {
       </section>
 
       <section id="straights" data-section className="mt-10" aria-label="Straight-line speed">
-        <h2 className="text-[18px]">Straight-line speed</h2>
-        <p className="mt-1 mb-3 max-w-[75ch] text-[12px] text-ink-2">Bars are scaled within each column; the best value is in bold. Slipstream helps a reading, so a single number can flatter a car that followed another.</p>
-        <MetricTable teams={data.teams} columns={STRAIGHT_COLUMNS} theme={theme} caption="Straight-line speed by team" />
+        <SectionHead
+          title="Straight-line speed"
+          note="Bars are scaled within each column; the best value is in bold. Slipstream helps a reading, so a single number can flatter a car that followed another."
+        />
+        <MetricTable teams={data.teams} columns={STRAIGHT_COLUMNS} caption="Straight-line speed by team" />
       </section>
 
       <section id="corners" data-section className="mt-10" aria-label="Corner speed">
-        <h2 className="text-[18px]">Corner speed</h2>
-        <p className="mt-1 mb-3 max-w-[75ch] text-[12px] text-ink-2">Average slowest speed through the corners in each third of the circuit's corners, ranked slow, medium, fast by this circuit's own apex speeds.</p>
-        <MetricTable teams={data.teams} columns={CORNER_COLUMNS} theme={theme} caption="Corner speed by team" />
+        <SectionHead
+          title="Corner speed"
+          note="Average slowest speed through the corners in each third of the circuit's corners, ranked slow, medium, fast by this circuit's own apex speeds."
+        />
+        <MetricTable teams={data.teams} columns={CORNER_COLUMNS} caption="Corner speed by team" />
       </section>
 
       <section id="grip" data-section className="mt-10" aria-label="Grip against drag">
-        <h2 className="text-[18px]">Grip against drag</h2>
-        <p className="mt-1 mb-3 max-w-[75ch] text-[12px] text-ink-2">A car up and to the right has both grip and low drag. Cars on the diagonal have traded one for the other: wings trimmed for speed cost corner speed.</p>
+        <SectionHead
+          title="Grip against drag"
+          note="A car up and to the right has both grip and low drag. Cars on the diagonal have traded one for the other: wings trimmed for speed cost corner speed."
+        />
         <div className="bg-sheet px-1 py-2">
           {tradeoff ? <Chart option={tradeoff.option} height={tradeoff.height} label="Corner speed against top speed for every team" /> : null}
         </div>
       </section>
 
       <section id="acceleration" data-section className="mt-10" aria-label="Acceleration">
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <h2 className="text-[18px]">Acceleration at full throttle</h2>
-          <div role="group" aria-label="Acceleration view" className="inline-flex rounded-md border border-rule-strong p-0.5 text-[13px]">
-            {([[true, "Against the field"], [false, "Absolute"]] as const).map(([rel, label]) => (
-              <button key={label} type="button" aria-pressed={accelRelative === rel} onClick={() => setAccelRelative(rel)} className={`h-8 rounded px-3 ${accelRelative === rel ? "bg-ink text-on-ink" : "text-ink-2 hover:text-ink"}`}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <p className="mt-1 mb-3 max-w-[80ch] text-[12px] text-ink-2">
-          How hard each car accelerates, by speed, while the throttle is fully open and the brake is off (10 m/s² is about 1 g). Low speeds are traction off the corners; high speeds show power against drag and how long the electrical deployment lasts. It is an indicator, not a power measurement: slipstream, wind and the slope of the road move it.
-        </p>
+        <SectionHead
+          title="Acceleration at full throttle"
+          action={
+            <Segmented
+              label="Acceleration view"
+              options={[{ value: true, label: "Against the field" }, { value: false, label: "Absolute" }]}
+              value={accelRelative}
+              onChange={setAccelRelative}
+            />
+          }
+          note="How hard each car accelerates, by speed, while the throttle is fully open and the brake is off (10 m/s² is about 1 g). Low speeds are traction off the corners; high speeds show power against drag and how long the electrical deployment lasts. It is an indicator, not a power measurement: slipstream, wind and the slope of the road move it."
+        />
         <div className="bg-sheet px-1 py-2">
           {accel && accel.option && data.teams.some((t) => Object.values(t.accel ?? {}).some((v) => v != null)) ? (
             <Chart option={accel.option} height={accel.height} label="Full-throttle acceleration by speed for every team" />
@@ -183,8 +183,10 @@ export function CarsPage() {
       </section>
 
       <section id="time-spent" data-section className="mt-10" aria-label="How the lap is spent">
-        <h2 className="text-[18px]">How the lap is spent</h2>
-        <p className="mt-1 mb-3 max-w-[75ch] text-[12px] text-ink-2">Share of lap time by driving state. Off-throttle is largely energy harvesting in 2026. Braking is the brake on/off signal and under-counts light trail-braking.</p>
+        <SectionHead
+          title="How the lap is spent"
+          note="Share of lap time by driving state. Off-throttle is largely energy harvesting in 2026. Braking is the brake on/off signal and under-counts light trail-braking."
+        />
         <ul className="space-y-2">
           {data.teams.map((t) => {
             // Solid colours with a label colour chosen for contrast on each one.
@@ -197,7 +199,7 @@ export function CarsPage() {
             return (
               <li key={t.team} className="grid grid-cols-[150px_1fr] items-center gap-3 text-[13px]">
                 <span className="whitespace-nowrap">
-                  <span aria-hidden className="mr-2 inline-block size-2.5 rounded-full align-middle" style={{ background: onGround(t.color, theme) }} />
+                  <TeamDot color={t.color} />
                   {t.team}
                 </span>
                 <span className="flex h-5 overflow-hidden" role="img" aria-label={parts.map((p) => `${p.label} ${((p.v ?? 0) * 100).toFixed(1)}%`).join(", ")}>

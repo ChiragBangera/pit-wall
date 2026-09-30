@@ -19,18 +19,18 @@ Team colours are read from the session (FastF1 `TeamColor`); a light or dark out
 
 **Type.** One family, Archivo (variable, `wdth` 62–125, `tnum`). Condensed widths (≈75) for page titles and large figures; normal width for UI and tables. Every number uses tabular figures so timing columns align. Scale: 12 chart axes and dense tables / 13 UI / 15 body / 18 section / 26 page title / 40 hero figure. No text under 12 px. No ALL-CAPS labels.
 
-**Layout.** Left rail for the seven lenses, a context bar (event, session) whose state lives in the URL, and unframed content regions on the paper ground. Telemetry panels share one x-axis and one cursor. Radius: 0 on plots, 6 px on controls; no shadows except floating layers; no gradients.
+**Layout.** Left rail for the six lenses (debrief, race story, cars, compare laps, track, season), a context bar (event, session) whose state lives in the URL, and unframed content regions on the paper ground. Telemetry panels share one x-axis and one cursor. Radius: 0 on plots, 6 px on controls; no shadows except floating layers; no gradients.
 
 ```
 ┌ Pit Wall │ Azerbaijan GP / Qualifying ▾                         ⌘K ┐
 ├─────────┬──────────────────────────────────────────────────────────┤
 │ Debrief │ ● RUS Q3 L25 1:42.526  vs  ● LEC Q3 L12 1:43.363   +0.837 │
-│ Weekend ├──────────────────────────────────────────┬───────────────┤
-│ Duel    │ speed                                     │  track map    │
-│ Cars    │ time delta  (filled in the leader's colour)│  gain by 100 m│
-│ Race    │ throttle · brake · gear                   │               │
-│ Track   │ distance m, corner bands T1…Tn            │  how           │
-│ Season  ├──────────────────────────────────────────┴───────────────┤
+│ Race    ├──────────────────────────────────────────┬───────────────┤
+│ Cars    │ speed                                     │  track map    │
+│ Compare │ time delta  (filled in the leader's colour)│  gain by 100 m│
+│ Track   │ throttle · brake · gear                   │               │
+│ Season  │ distance m, corner bands T1…Tn            │  how           │
+│         ├──────────────────────────────────────────┴───────────────┤
 └─────────┴── corner table ────────────────────────────────────────────┘
 ```
 

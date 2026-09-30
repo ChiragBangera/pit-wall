@@ -72,9 +72,10 @@ def build_windows(
 
     # Apexes: prominent minima of the median speed. The lap is a loop, so search a wrapped copy.
     n = len(s)
-    wrapped = np.concatenate([speed[-n // 4 :], speed, speed[: n // 4]])
+    pad = n // 4  # the prefix below is exactly `pad` samples, so subtract the same `pad` afterwards
+    wrapped = np.concatenate([speed[n - pad :], speed, speed[:pad]])
     peaks, _ = find_peaks(-wrapped, prominence=MIN_APEX_PROMINENCE_KPH)
-    apex_idx = np.unique((peaks - n // 4) % n)
+    apex_idx = np.unique((peaks - pad) % n)
     apex_idx = apex_idx[(apex_idx > 0) & (apex_idx < n - 1)]
     apex_idx.sort()
     if len(apex_idx) == 0:

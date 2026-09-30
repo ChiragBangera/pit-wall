@@ -67,6 +67,15 @@ def driver_rows(
 ) -> list[dict]:
     """One record per driver on the chosen basis."""
     comparable = laps[laps["comparable"] & laps["lap_time"].notna()]
+    # Only laps that have window metrics can be compared. A lap the derive step could not profile must
+    # not sink its driver: the fastest lap that does have metrics is used instead.
+    measured = set(corners.index)
+    comparable = comparable[
+        np.array(
+            [(d, int(n)) in measured for d, n in zip(comparable["driver"], comparable["lap"], strict=True)],
+            dtype=bool,
+        )
+    ]
     out = []
     for driver, group in comparable.groupby("driver"):
         if basis == "best":
@@ -80,8 +89,7 @@ def driver_rows(
             if len(chosen) < MIN_PACE_LAPS:
                 continue
         keys = [(driver, int(lap)) for lap in chosen["lap"]]
-        rows = pd.concat([corners.loc[k].reset_index(drop=True) for k in keys if k in corners.index])
-        vector = _lap_vector(windows, rows) if len(rows) else None
+        vector = _lap_vector(windows, pd.concat([corners.loc[k].reset_index(drop=True) for k in keys]))
         if vector is None:
             continue
         stats = lapstats[(lapstats["driver"] == driver) & (lapstats["lap"].isin(chosen["lap"]))]

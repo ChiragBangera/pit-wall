@@ -2,17 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { ScrollX } from "@/components/ScrollX";
 import { Link, useParams } from "react-router";
 import { QueryProblem } from "@/components/QueryProblem";
+import { SectionHead } from "@/components/SectionHead";
 import { Loading, Problem } from "@/components/Status";
+import { TeamDot } from "@/components/TeamDot";
 import { carsQuery, raceQuery, seasonQuery } from "@/lib/api";
-import { onGround } from "@/lib/colors";
 import { buildFacts } from "@/lib/debrief";
-import { useTheme } from "@/lib/theme";
-
-const YEAR = 2026;
+import { YEAR } from "@/lib/year";
 
 export function DebriefPage() {
   const round = Number(useParams().round);
-  const theme = useTheme();
   const season = useQuery(seasonQuery(YEAR));
   const race = useQuery({ ...raceQuery(YEAR, round, "R"), retry: false });
   const cars = useQuery({ ...carsQuery(YEAR, round, "Q", null), retry: false });
@@ -36,7 +34,7 @@ export function DebriefPage() {
 
       <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <section aria-label="What stood out">
-          <h2 className="text-[18px]">What stood out</h2>
+          <SectionHead title="What stood out" />
           {race.isPending ? (
             <Loading what="race data" />
           ) : facts.length === 0 ? (
@@ -53,7 +51,9 @@ export function DebriefPage() {
               ))}
             </ul>
           )}
-          <h2 className="mt-10 text-[18px]">Go deeper</h2>
+          <div className="mt-10">
+            <SectionHead title="Go deeper" />
+          </div>
           <ul className="mt-3 space-y-1.5 text-[14px]">
             <li><Link className="underline underline-offset-2" to={`${base}/Q/duel`}>Pole position against the runner-up, corner by corner</Link></li>
             <li><Link className="underline underline-offset-2" to={`${base}/Q/cars`}>Which car is quickest where, in qualifying trim</Link></li>
@@ -63,7 +63,7 @@ export function DebriefPage() {
         </section>
 
         <section aria-label="Race classification">
-          <h2 className="text-[18px]">Result</h2>
+          <SectionHead title="Result" />
           <ScrollX label="Race classification, scrolls sideways" className="mt-3">
             <table className="w-full min-w-[440px] border-collapse text-[13px]">
               <caption className="sr-only">Race classification</caption>
@@ -81,7 +81,7 @@ export function DebriefPage() {
                     <tr key={r.code} className="border-b border-rule">
                       <td className="py-1.5 pr-3 text-ink-2">{r.position}</td>
                       <th scope="row" className="whitespace-nowrap py-1.5 pr-3 text-left font-semibold">
-                        <span aria-hidden className="mr-2 inline-block size-2.5 rounded-full align-middle" style={{ background: onGround(colorOf(r.team), theme) }} />
+                        <TeamDot color={colorOf(r.team)} />
                         {r.name}
                       </th>
                       <td className="py-1.5 pr-3">{r.grid || "pit"}</td>

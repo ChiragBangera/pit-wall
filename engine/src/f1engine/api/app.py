@@ -13,6 +13,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi import Path as PathParam
 from fastapi.responses import FileResponse, ORJSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from f1engine import config
 from f1engine.derive import artifacts, cars, duel, explain, track
@@ -20,6 +21,9 @@ from f1engine.derive import round as round_mod
 from f1engine.derive.profiles import lap_anchors, make_profile
 
 app = FastAPI(title="Pit Wall engine", default_response_class=ORJSONResponse)
+# The server has no login because it only listens on this machine. Refusing other Host headers keeps it
+# that way when a web page tries DNS rebinding (its own hostname re-pointed at 127.0.0.1) to read the API.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
 Year = Annotated[int, PathParam(ge=2018, le=2100)]
 Round = Annotated[int, PathParam(ge=1, le=40)]
@@ -211,6 +215,7 @@ def duel_view(
 
     profiles, rows, tables, lap_records, summaries = [], [], [], [], []
     length = None
+    first_meta = None
     noise_floor = 0.03
     circuit = round_mod.read_circuit(year, round_number)
     for code, driver, lap in refs:
@@ -219,6 +224,14 @@ def duel_view(
         samples = artifacts.read_samples(year, round_number, code)
         if meta is None or table is None or samples is None:
             raise HTTPException(404, f"Session {code} has not been prepared yet")
+        if first_meta is None:
+            first_meta = meta
+        elif not artifacts.same_reference_frame(first_meta, meta):
+            raise HTTPException(
+                409,
+                f"Sessions {refs[0][0]} and {code} were aligned to different reference lines; "
+                f"sync {code} again to compare them",
+            )
         length = meta["circuit"]["length"]
         noise_floor = max(noise_floor, meta.get("noise_floor_s") or 0.0)
         row = table[(table["driver"] == driver) & (table["lap"] == lap)]

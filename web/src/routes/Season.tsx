@@ -3,24 +3,22 @@ import { ScrollX } from "@/components/ScrollX";
 import { useMemo } from "react";
 import { useSearchParams } from "react-router";
 import { Chart } from "@/charts/Chart";
-import { readPalette } from "@/charts/palette";
+import { usePalette } from "@/charts/usePalette";
 import { buildFormOption, buildPointsOption, type FormMetric } from "@/charts/season-options";
 import { ChartTable } from "@/components/ChartTable";
 import { DriverChips } from "@/components/DriverChips";
 import { PageNav } from "@/components/PageNav";
 import { QueryProblem } from "@/components/QueryProblem";
+import { SectionHead } from "@/components/SectionHead";
+import { Segmented } from "@/components/Segmented";
 import { Loading } from "@/components/Status";
+import { TeamDot } from "@/components/TeamDot";
 import { seasonQuery } from "@/lib/api";
 import { onGround } from "@/lib/colors";
 import { formatDelta } from "@/lib/format";
 import { driverSummaries, headToHeads, teamSummaries } from "@/lib/season";
 import { useTheme } from "@/lib/theme";
-
-const YEAR = 2026;
-
-function Dot({ color, theme }: { color: string | null; theme: ReturnType<typeof useTheme> }) {
-  return <span aria-hidden className="mr-2 inline-block size-2.5 rounded-full align-middle" style={{ background: onGround(color, theme) }} />;
-}
+import { YEAR } from "@/lib/year";
 
 export function SeasonPage() {
   const theme = useTheme();
@@ -30,7 +28,7 @@ export function SeasonPage() {
   const drivers = useMemo(() => (data ? driverSummaries(data) : []), [data]);
   const teams = useMemo(() => (data ? teamSummaries(data) : []), [data]);
   const duos = useMemo(() => (data ? headToHeads(data) : []), [data]);
-  const pal = useMemo(() => (data ? readPalette() : null), [data, theme]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pal = usePalette(data != null);
 
   const metric: FormMetric = params.get("form") === "pace" ? "pace" : "quali";
   const selectedDrivers = (params.get("drivers") ?? "").split(",").filter(Boolean);
@@ -64,7 +62,7 @@ export function SeasonPage() {
 
       <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <section id="standings" data-section aria-label="Drivers' championship">
-          <h2 className="text-[18px]">Drivers</h2>
+          <SectionHead title="Drivers" />
           <ScrollX label="Drivers championship table, scrolls sideways" className="mt-3">
             <table className="w-full min-w-[520px] border-collapse text-[13px]">
               <caption className="sr-only">Drivers' championship standings</caption>
@@ -79,7 +77,7 @@ export function SeasonPage() {
                 {drivers.map((d, i) => (
                   <tr key={d.code} className="border-b border-rule">
                     <td className="py-1.5 pr-3 text-ink-2">{i + 1}</td>
-                    <th scope="row" className="whitespace-nowrap py-1.5 pr-3 text-left font-semibold"><Dot color={d.color ?? colorOf(d.team)} theme={theme} />{d.name}</th>
+                    <th scope="row" className="whitespace-nowrap py-1.5 pr-3 text-left font-semibold"><TeamDot color={d.color ?? colorOf(d.team)} />{d.name}</th>
                     <td className="whitespace-nowrap py-1.5 pr-3 text-ink-2">{d.team}</td>
                     <td className="py-1.5 pr-3 font-semibold">{d.points}</td>
                     <td className="py-1.5 pr-3">{d.wins || ""}</td>
@@ -94,7 +92,7 @@ export function SeasonPage() {
           </ScrollX>
         </section>
         <section aria-label="Constructors' championship">
-          <h2 className="text-[18px]">Constructors</h2>
+          <SectionHead title="Constructors" />
           <table className="mt-3 w-full border-collapse text-[13px]">
             <caption className="sr-only">Constructors' championship standings</caption>
             <thead>
@@ -108,7 +106,7 @@ export function SeasonPage() {
               {teams.map((t, i) => (
                 <tr key={t.team} className="border-b border-rule">
                   <td className="py-1.5 pr-3 text-ink-2">{i + 1}</td>
-                  <th scope="row" className="py-1.5 pr-3 text-left font-semibold"><Dot color={t.color} theme={theme} />{t.team}</th>
+                  <th scope="row" className="py-1.5 pr-3 text-left font-semibold"><TeamDot color={t.color} />{t.team}</th>
                   <td className="py-1.5 font-semibold">{t.points}</td>
                 </tr>
               ))}
@@ -118,8 +116,7 @@ export function SeasonPage() {
       </div>
 
       <section id="points" data-section className="mt-10" aria-label="Points through the season">
-        <h2 className="text-[18px]">Points through the season</h2>
-        <p className="mt-1 mb-3 text-[12px] text-ink-2">Cumulative points after every round. Teammates share a colour; the second is dashed.</p>
+        <SectionHead title="Points through the season" note="Cumulative points after every round. Teammates share a colour; the second is dashed." />
         <div className="mb-3"><DriverChips drivers={chipDrivers} selected={chartDrivers} onToggle={(v) => toggle("drivers", chartDrivers, v)} theme={theme} label="Drivers in the points chart" /></div>
         <div className="bg-sheet px-1 py-2">{points ? <Chart option={points.option} height={points.height} label="Championship points by round" /> : null}</div>
         <ChartTable
@@ -130,21 +127,26 @@ export function SeasonPage() {
       </section>
 
       <section id="form" data-section className="mt-10" aria-label="Form by round">
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <h2 className="text-[18px]">Who is getting quicker</h2>
-          <div role="group" aria-label="Measure" className="inline-flex rounded-md border border-rule-strong p-0.5 text-[13px]">
-            {([["quali", "Qualifying"], ["pace", "Race pace"]] as const).map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={metric === key} onClick={() => { const c = new URLSearchParams(params); c.set("form", key); setParams(c, { replace: true }); }} className={`h-8 rounded px-3 ${metric === key ? "bg-ink text-on-ink" : "text-ink-2 hover:text-ink"}`}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <p className="mt-1 mb-3 max-w-[80ch] text-[12px] text-ink-2">
-          {metric === "quali"
-            ? "Each team's quicker driver in qualifying, as a percentage slower than the fastest time of the session. A line falling is a car getting closer."
-            : "Each team's average race pace (median clean lap at equal fuel load) as a percentage slower than the quickest car that race. Rounds are missing until their race is synced."}
-        </p>
+        <SectionHead
+          title="Who is getting quicker"
+          action={
+            <Segmented
+              label="Measure"
+              options={[{ value: "quali", label: "Qualifying" }, { value: "pace", label: "Race pace" }] as const}
+              value={metric}
+              onChange={(key) => {
+                const c = new URLSearchParams(params);
+                c.set("form", key);
+                setParams(c, { replace: true });
+              }}
+            />
+          }
+          note={
+            metric === "quali"
+              ? "Each team's quicker driver in qualifying, as a percentage slower than the fastest time of the session. A line falling is a car getting closer."
+              : "Each team's average race pace (median clean lap at equal fuel load) as a percentage slower than the quickest car that race. Rounds are missing until their race is synced."
+          }
+        />
         <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Teams in the form chart">
           {teams.map((t) => {
             const on = chartTeams.includes(t.team);
@@ -172,8 +174,10 @@ export function SeasonPage() {
       </section>
 
       <section id="teammates" data-section className="mt-10 mb-10" aria-label="Teammates">
-        <h2 className="text-[18px]">Teammates head to head</h2>
-        <p className="mt-1 mb-3 max-w-[80ch] text-[12px] text-ink-2">On the rounds both drivers ran. Positive gaps mean the first-named driver is quicker; points only count rounds both finished the race.</p>
+        <SectionHead
+          title="Teammates head to head"
+          note="On the rounds both drivers ran. Positive gaps mean the first-named driver is quicker; points only count rounds both finished the race."
+        />
         <ScrollX label="Teammate comparison, scrolls sideways">
           <table className="w-full min-w-[640px] border-collapse text-[13px]">
             <caption className="sr-only">Teammate comparison</caption>
@@ -187,7 +191,7 @@ export function SeasonPage() {
             <tbody>
               {duos.map((d) => (
                 <tr key={d.team} className="border-b border-rule">
-                  <th scope="row" className="whitespace-nowrap py-2 pr-3 text-left font-semibold"><Dot color={colorOf(d.team)} theme={theme} />{d.team}</th>
+                  <th scope="row" className="whitespace-nowrap py-2 pr-3 text-left font-semibold"><TeamDot color={colorOf(d.team)} />{d.team}</th>
                   <td className="py-2 pr-3">{`${d.a} and ${d.b}`}</td>
                   <td className="py-2 pr-3">{`${d.qualiA}–${d.qualiB}`}</td>
                   <td className="py-2 pr-3">{`${d.raceA}–${d.raceB}`}</td>

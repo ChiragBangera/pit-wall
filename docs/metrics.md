@@ -84,7 +84,7 @@ enough full-throttle running show no data. A test recovers a known constant acce
 | Neutralisations | Track-status changes (SC, VSC, red) mapped to laps by the leader's lap times | |
 | Overtakes | Counts in the official overtake feed | Official on-track passes; not the same as net position change |
 | Tyre wear (s per lap) | Theil–Sen slope of lap time against tyre age on clean green laps (≥ 8 laps spanning ≥ 6), with a 90 % interval, **plus an assumed fuel effect of 0.045 s per lap** | Fuel burn and tyre age rise together, so they cannot be separated from lap times alone. The raw slope is shown too; the assumption is varied by ±50 % in the data. Stints shorter than 12 clean laps, or with a wide interval, are flagged low confidence. Wet races are withheld. |
-| Race pace | Median clean lap, put on the same fuel load using the same assumption | |
+| Race pace | Median clean lap, every lap moved to the fuel load of half race distance using the same assumption | One reference lap for everybody, so it does not matter how many laps it took a driver to get a clean one (a per-driver reference shifted drivers by up to 0.2 s). Only the gaps between drivers mean anything, not the absolute time. |
 
 ## Validation against official data (2026 Azerbaijan Grand Prix)
 

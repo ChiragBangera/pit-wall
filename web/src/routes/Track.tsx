@@ -6,14 +6,15 @@ import { AnatomyMap, type Layer } from "@/components/AnatomyMap";
 import { CoverageNotice } from "@/components/CoverageNotice";
 import { PageNav } from "@/components/PageNav";
 import { QueryProblem } from "@/components/QueryProblem";
+import { SectionHead } from "@/components/SectionHead";
+import { Segmented } from "@/components/Segmented";
 import { Loading } from "@/components/Status";
 import { trackQuery } from "@/lib/api";
 import { formatLapTime } from "@/lib/format";
 import { sequential } from "@/lib/ramp";
 import { useTheme } from "@/lib/theme";
 import type { SessionCode } from "@/lib/types";
-
-const YEAR = 2026;
+import { YEAR } from "@/lib/year";
 
 const LAYERS: { key: Layer; label: string; unit: string; note: string }[] = [
   { key: "speed", label: "Speed", unit: "km/h", note: "Median speed of the verified laps at each point." },
@@ -75,13 +76,13 @@ export function TrackPage() {
       </p>
       <CoverageNotice coverage={data.coverage} />
       {data.sessions.length > 1 ? (
-        <div role="group" aria-label="Session used" className="mt-3 inline-flex gap-1 text-[13px]">
-          {data.sessions.map((s) => (
-            <button key={s} type="button" aria-pressed={s === data.session} onClick={() => setParams({ basis: s })} className={`h-8 rounded-md px-3 ${s === data.session ? "bg-ink text-on-ink" : "text-ink-2 hover:text-ink"}`}>
-              {s}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Session used"
+          className="mt-3"
+          options={data.sessions.map((s) => ({ value: s, label: s }))}
+          value={data.session}
+          onChange={(s) => setParams({ basis: s })}
+        />
       ) : null}
 
       <PageNav items={[{ id: "map", label: "Map" }, { id: "asks", label: "What it asks of a car" }, { id: "table", label: "Stretch by stretch" }]} />
@@ -96,13 +97,13 @@ export function TrackPage() {
 
       <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <section id="map" data-section aria-label="Circuit map">
-          <div role="group" aria-label="Map colouring" className="mb-3 inline-flex rounded-md border border-rule-strong p-0.5 text-[13px]">
-            {LAYERS.map((l) => (
-              <button key={l.key} type="button" aria-pressed={layer === l.key} onClick={() => setLayer(l.key)} className={`h-8 rounded px-3 ${layer === l.key ? "bg-ink text-on-ink" : "text-ink-2 hover:text-ink"}`}>
-                {l.label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="Map colouring"
+            className="mb-3"
+            options={LAYERS.map((l) => ({ value: l.key, label: l.label }))}
+            value={layer}
+            onChange={setLayer}
+          />
           <div className="bg-sheet p-4">
             {data.profile ? (
               <AnatomyMap
@@ -128,15 +129,19 @@ export function TrackPage() {
         </section>
 
         <section id="asks" data-section aria-label="What the circuit asks">
-          <h2 className="text-[18px]">What this circuit asks of a car</h2>
+          <SectionHead title="What this circuit asks of a car" />
           <ul className="mt-3 space-y-2 text-[14px]">
             {f.longest_straight ? <li>{`The longest straight is ${f.longest_straight.name}, ${num(f.longest_straight.length)} m.`}</li> : null}
             {f.slowest_corner ? <li>{`Slowest corner: ${f.slowest_corner.name}, about ${num(f.slowest_corner.speed)} km/h at the apex.`}</li> : null}
             {f.fastest_corner ? <li>{`Fastest braking corner: ${f.fastest_corner.name}, about ${num(f.fastest_corner.speed)} km/h.`}</li> : null}
             {f.best_lap ? <li>{`Fastest verified lap in this session: ${formatLapTime(f.best_lap)}, an average of ${num(f.average_speed)} km/h.`}</li> : null}
           </ul>
-          <h2 className="mt-8 text-[18px]">Where the cars differ most</h2>
-          <p className="mt-1 mb-3 text-[12px] text-ink-2">{`Spread between the 10th and 90th percentile of ${data.teams_compared} teams' quickest laps through each stretch.`}</p>
+          <div className="mt-8">
+            <SectionHead
+              title="Where the cars differ most"
+              note={`Spread between the 10th and 90th percentile of ${data.teams_compared} teams' quickest laps through each stretch.`}
+            />
+          </div>
           <ul className="space-y-2.5">
             {separators.map((r) => (
               <li key={r.window} className="text-[13px]" onMouseEnter={() => setActive(r.window)} onMouseLeave={() => setActive(null)}>
@@ -155,10 +160,10 @@ export function TrackPage() {
       </div>
 
       <section id="table" data-section className="mt-10" aria-label="Corner by corner">
-        <h2 className="text-[18px]">Stretch by stretch</h2>
-        <p className="mt-1 mb-3 max-w-[80ch] text-[12px] text-ink-2">
-          Typical values from the session's verified laps. Brake point is distance before the slowest point; deceleration is the average over the braking zone only, because the data cannot show the peak.
-        </p>
+        <SectionHead
+          title="Stretch by stretch"
+          note="Typical values from the session's verified laps. Brake point is distance before the slowest point; deceleration is the average over the braking zone only, because the data cannot show the peak."
+        />
         <ScrollX label="Stretch by stretch table, scrolls sideways">
           <table className="w-full min-w-[860px] border-collapse text-[13px]">
             <caption className="sr-only">Typical values for every stretch of the circuit</caption>

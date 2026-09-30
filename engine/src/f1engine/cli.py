@@ -8,7 +8,7 @@ import logging
 import sys
 import time
 
-from f1engine import config
+from f1engine import config, fileio
 
 
 def _quiet_fastf1() -> None:
@@ -61,9 +61,7 @@ def write_schedule(year: int) -> None:
                 "sessions": sessions,
             }
         )
-    path = config.DERIVED_DIR / str(year) / "schedule.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(events))
+    fileio.write_json(config.DERIVED_DIR / str(year) / "schedule.json", events)
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
@@ -74,12 +72,15 @@ def cmd_sync(args: argparse.Namespace) -> int:
     _quiet_fastf1()
     write_schedule(args.year)
     codes = args.sessions.split(",") if args.sessions else list(config.SESSION_CODES)
+    failed: list[str] = []
     for code in codes:
         t0 = time.time()
         try:
             session = load_session(args.year, args.round, code)
         except Exception as exc:  # session not held this weekend, or data not published yet
             print(f"R{args.round:02d} {code}: skipped ({type(exc).__name__}: {str(exc)[:80]})", flush=True)
+            if args.sessions:  # asked for by name, so not being able to load it is a failure
+                failed.append(code)
             continue
         try:
             circuit, ref = reference.get_reference(session)
@@ -90,6 +91,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
                 f"R{args.round:02d} {code}: FAILED to derive ({type(exc).__name__}: {str(exc)[:100]})",
                 flush=True,
             )
+            failed.append(code)
             continue
         report = laps_mod.quality_report(aligned)
         print(
@@ -114,7 +116,9 @@ def cmd_sync(args: argparse.Namespace) -> int:
             f"R{args.round:02d} circuit: {corners} corner windows from {circuit['built_from_laps']} laps",
             flush=True,
         )
-    return 0
+    if failed:
+        print(f"R{args.round:02d}: {', '.join(failed)} did not finish (see above)", flush=True)
+    return 1 if failed else 0
 
 
 def cmd_derive(args: argparse.Namespace) -> int:
@@ -123,14 +127,20 @@ def cmd_derive(args: argparse.Namespace) -> int:
     from f1engine.derive import round as round_mod
 
     rounds = [args.round] if args.round else sorted(artifacts.available_sessions(args.year))
+    failed = []
     for number in rounds:
-        circuit = round_mod.build_round(args.year, number)
+        try:
+            circuit = round_mod.build_round(args.year, number)
+        except Exception as exc:  # one weekend's problem must not stop the others being rebuilt
+            print(f"R{number:02d}: FAILED ({type(exc).__name__}: {str(exc)[:100]})", flush=True)
+            failed.append(number)
+            continue
         if circuit:
             corners = sum(1 for w in circuit["windows"] if w["kind"] == "corner")
             print(f"R{number:02d}: {corners} corner windows from {circuit['built_from_laps']} laps")
         else:
             print(f"R{number:02d}: not enough verified laps yet")
-    return 0
+    return 1 if failed else 0
 
 
 def cmd_season(args: argparse.Namespace) -> int:
@@ -159,6 +169,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     else:
         api.mount_web(config.REPO_ROOT / "web" / "dist")
         uvicorn.run(api.app, host="127.0.0.1", port=args.port, log_level="info")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

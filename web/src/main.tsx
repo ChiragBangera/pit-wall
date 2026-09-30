@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { lazy, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router";
 import { Loading, Problem } from "@/components/Status";
 import { scheduleQuery } from "@/lib/api";
 import { applyTheme } from "@/lib/theme";
+import { YEAR } from "@/lib/year";
 import { Shell } from "@/routes/Shell";
 
 // Each view loads on demand, so the charting library is only fetched by pages that draw charts.
@@ -22,7 +23,7 @@ applyTheme();
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
 
 function Landing() {
-  const schedule = useQuery(scheduleQuery(2026));
+  const schedule = useQuery(scheduleQuery(YEAR));
   if (schedule.isPending) return <Loading what="calendar" />;
   const latest = [...(schedule.data?.events ?? [])].reverse().find((e) => e.available.length > 0);
   if (!latest) {
@@ -33,7 +34,17 @@ function Landing() {
     );
   }
   const code = latest.available.includes("R") ? "R" : latest.available.includes("Q") ? "Q" : latest.available[0];
-  return <Navigate replace to={`/2026/${latest.round}/${code}/debrief`} />;
+  return <Navigate replace to={`/${YEAR}/${latest.round}/${code}/debrief`} />;
+}
+
+function NotFound() {
+  return (
+    <Problem title="There is nothing at this address">
+      <Link className="underline underline-offset-2" to="/">
+        Go to the latest race weekend
+      </Link>
+    </Problem>
+  );
 }
 
 createRoot(document.getElementById("root")!).render(
@@ -49,7 +60,16 @@ createRoot(document.getElementById("root")!).render(
             <Route path="race" element={<RacePage />} />
             <Route path="track" element={<TrackPage />} />
             <Route path="season" element={<SeasonPage />} />
+            <Route path="*" element={<NotFound />} />
           </Route>
+          <Route
+            path="*"
+            element={
+              <main className="p-8">
+                <NotFound />
+              </main>
+            }
+          />
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>

@@ -251,13 +251,17 @@ def _degradation(frame: pd.DataFrame, stints: list[dict], rainy: bool) -> list[d
 
 
 def _pace(frame: pd.DataFrame, rainy: bool) -> list[dict]:
+    # One fuel reference for everybody (half distance). A per-driver reference, such as that driver's
+    # first clean lap, would shift each driver by the fuel effect of however many laps it took them to
+    # get a clean one and bias the ranking by up to a few tenths.
+    reference_lap = frame["lap"].max() / 2
     out = []
     for driver, group in frame.groupby("driver"):
         clean = _clean_stint_laps(group, rainy)
         if len(clean) < 5:
             continue
         # Put every lap on the same fuel load before comparing, so late laps are not flattered.
-        corrected = clean["lap_time"] + FUEL_EFFECT_S_PER_LAP * (clean["lap"] - clean["lap"].min())
+        corrected = clean["lap_time"] + FUEL_EFFECT_S_PER_LAP * (clean["lap"] - reference_lap)
         out.append(
             {
                 "driver": driver,

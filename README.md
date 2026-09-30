@@ -16,7 +16,7 @@ support is labelled rather than filled in (see [docs/metrics.md](docs/metrics.md
 | **Debrief** (home) | What stood out last weekend? A handful of computed facts, each linking to the chart behind it, plus the classification. |
 | **Race story** | How did the race play out? Pace ranking, tyre strategy, lap chart, gap to the leader, lap times by tyre, tyre wear with its uncertainty, pit stops, overtakes. |
 | **Cars** | Why is a car quick or slow? Each team's gap to the fastest car split into straights, slow, medium and fast corners; straight-line speed; corner speed; full-throttle acceleration by speed; grip against drag; time spent on throttle, off it and braking. |
-| **Duel** | Where does one lap beat another, and how? Speed, time gap, throttle, brake and gear on one distance axis, a track map coloured by who was quicker, and a corner table with brake point, minimum speed and throttle pick-up. Laps can come from different sessions. |
+| **Compare laps** | Where does one lap beat another, and how? Speed, time gap, throttle, brake and gear on one distance axis, a track map coloured by who was quicker, and a corner table with brake point, minimum speed and throttle pick-up. Laps can come from different sessions. |
 | **Track** | What does this circuit ask of a car? An anatomy map coloured by speed, gear, braking or throttle, typical numbers for every corner, and the stretches that separate the teams. |
 | **Season** | Who is getting quicker? Standings, points through the season, qualifying gap and race-pace trend by team, teammate head to head. |
 
@@ -60,6 +60,10 @@ npm run typecheck        TypeScript
 
 Environment variables (all optional): `F1_DATA_DIR` (default `./data`), `F1_PORT` (default 8742),
 `F1_ARCHIVE_BASE_URL`.
+
+`sync` and `derive` exit with an error when a session or round fails, so they can be scripted.
+Jolpica answers are kept for a day and then asked for again (results are revised after a race); a copy
+fetched three weeks after a race is final. If Jolpica cannot be reached, what was fetched before is used.
 
 ## How it works
 
@@ -109,7 +113,8 @@ not depend on it, but re-deriving a session from scratch would download it again
 - *"This session has not been prepared yet"* – run `npm run sync -- ROUND`.
 - *A session shows few laps or "unverified"* – the archive had gaps (for example Monaco 2026 has partial position data). The quality badge on each lap says how well it matched official times.
 - *Port in use* – set `F1_PORT` (engine) and `PORT` (web dev server).
-- *Sync failed midway* – it is safe to run again; finished sessions are overwritten, not duplicated.
+- *Sync failed midway* – it is safe to run again. Files are written whole and renamed into place, so an interrupted run never leaves a half-written one; finished sessions are overwritten, not duplicated.
+- *"Sessions Q and R were aligned to different reference lines"* – the circuit line was rebuilt between two syncs of the same weekend. Run `npm run sync -- ROUND` for the session it names.
 
 ## Disclaimer
 

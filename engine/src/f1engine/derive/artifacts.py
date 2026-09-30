@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 from scipy.spatial import cKDTree
 
-from f1engine import PIPELINE_VERSION, config
+from f1engine import PIPELINE_VERSION, config, fileio
 
 from . import geometry as geo
 from . import noise as noise_mod
@@ -32,6 +32,18 @@ SESSION_NAMES = {
 
 def session_dir(year: int, round_number: int, code: str) -> Path:
     return config.DERIVED_DIR / str(year) / f"R{round_number:02d}" / code
+
+
+def same_reference_frame(a: dict, b: dict) -> bool:
+    """True when two sessions were aligned to the same reference line: same lap length, same start point.
+
+    Distances from different reference lines cannot be compared, even at the same circuit: the start
+    of the lap, or the whole length, moves whenever the line is rebuilt.
+    """
+    ca, cb = a["circuit"], b["circuit"]
+    return abs(ca["length"] - cb["length"]) < 1.0 and bool(
+        np.allclose(ca["outline"][0], cb["outline"][0], atol=2.0)
+    )
 
 
 def _seconds(value) -> float | None:
@@ -202,9 +214,8 @@ def build_meta(session, aligned: AlignedSession, year: int, round_number: int, c
 
 def write_session(session, aligned: AlignedSession, year: int, round_number: int, code: str) -> Path:
     directory = session_dir(year, round_number, code)
-    directory.mkdir(parents=True, exist_ok=True)
-    aligned.laps.to_parquet(directory / "laps.parquet", index=False)
-    aligned.samples.astype(
+    fileio.write_parquet(directory / "laps.parquet", aligned.laps)
+    samples = aligned.samples.astype(
         {
             "lap": "int16",
             "t_lap": "float32",
@@ -217,12 +228,14 @@ def write_session(session, aligned: AlignedSession, year: int, round_number: int
             "y": "float32",
             "lateral": "float32",
         }
-    ).to_parquet(directory / "samples.parquet", index=False)
+    )
+    fileio.write_parquet(directory / "samples.parquet", samples)
     meta = build_meta(session, aligned, year, round_number, code)
-    (directory / "meta.json").write_text(json.dumps(meta, default=_clean))
+    # meta.json is written last of the required files: a session only counts as prepared once it exists.
+    fileio.write_json(directory / "meta.json", meta)
     try:
         race = race_mod.build_race(session, meta)
-        (directory / "race.json").write_text(json.dumps(race, default=_clean))
+        fileio.write_json(directory / "race.json", race)
     except Exception:  # race analytics are additive; never lose the telemetry artifacts over them
         logging.getLogger(__name__).exception("race analytics failed for %s R%s %s", year, round_number, code)
     return directory

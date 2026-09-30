@@ -53,30 +53,33 @@ def measure_noise_floor(
             continue
         half_noise.append(np.abs(_stretch_times(even.t - odd.t, even.s, length, segment_m)) / 2.0)
 
+    def full_profile(driver: str, row: dict, built: dict):
+        lap = row["lap"]
+        if lap not in built:
+            built[lap] = (
+                make_profile(
+                    indexed.loc[(driver, lap)],
+                    row["lap_time"],
+                    length,
+                    anchors=lap_anchors(pd.Series(row), sector_lines),
+                )
+                if (driver, lap) in indexed.index
+                else None
+            )
+        return built[lap]
+
     repeat: list[np.ndarray] = []
     pairs = 0
     for driver, group in eligible.groupby("driver"):
         rows = group.sort_values("lap").to_dict("records")
+        built: dict = {}  # consecutive pairs share a lap, so each lap's profile is built once
         for a, b in zip(rows, rows[1:], strict=False):
             if (
                 a.get("compound") != b.get("compound")
                 or abs(a["lap_time"] - b["lap_time"]) > MAX_LAP_TIME_SPREAD_S
             ):
                 continue
-            if (driver, a["lap"]) not in indexed.index or (driver, b["lap"]) not in indexed.index:
-                continue
-            pa = make_profile(
-                indexed.loc[(driver, a["lap"])],
-                a["lap_time"],
-                length,
-                anchors=lap_anchors(pd.Series(a), sector_lines),
-            )
-            pb = make_profile(
-                indexed.loc[(driver, b["lap"])],
-                b["lap_time"],
-                length,
-                anchors=lap_anchors(pd.Series(b), sector_lines),
-            )
+            pa, pb = full_profile(driver, a, built), full_profile(driver, b, built)
             if pa is None or pb is None:
                 continue
             repeat.append(np.abs(_stretch_times(duel.delta_time(pa, pb), pa.s, length, segment_m)))

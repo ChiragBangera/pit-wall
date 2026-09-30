@@ -76,7 +76,10 @@ GET /api/season/{year}
 GET /api/health
 ```
 
-The server binds to 127.0.0.1 only. Lap references are validated with a strict pattern; files are only ever served from the build folder.
+The server binds to 127.0.0.1 only, and answers only requests whose Host header is `localhost` or `127.0.0.1`
+(a web page that re-points its own hostname at this machine gets a 400). Lap references are validated with a
+strict pattern; files are only ever served from the build folder. Comparing laps from sessions that were aligned
+to different reference lines is refused with a 409 that names the session to sync again.
 
 ## Consequences
 

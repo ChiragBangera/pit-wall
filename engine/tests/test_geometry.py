@@ -70,6 +70,22 @@ def test_projection_is_not_fooled_by_a_crossover():
     assert np.nanmax(np.abs(np.diff(s))) < 50.0 * 0.25 + 10.0
 
 
+def test_projection_resumes_after_a_long_stretch_off_the_line():
+    """Samples lost for a long time must not leave the search window stuck at the last good place."""
+    lap = stadium()
+    ref = geo.build_initial_line(lap)
+    t, xy, _ = drive(lap, laps=2, speed=60.0)
+    lost = (t >= 20.0) & (t < 35.0)  # 15 s, about 900 m of driving, all of it far from the line
+    away = xy.copy()
+    away[lost] += 500.0
+    s, _ = geo.project_monotone(ref, t, away, seed_index=0)
+    after = t >= 35.0
+    assert np.isfinite(s[after]).all()
+    truth = t * 60.0
+    offset = np.nanmedian(s[~lost] - truth[~lost])
+    assert np.nanmax(np.abs(s[after] - truth[after] - offset)) < 6.0
+
+
 def test_circular_median_handles_the_wrap():
     values = np.array([4995.0, 5000.0, 5004.0, 3.0, 8.0])  # straddles the start line of a 5000 m lap
     median = geo.circular_median(values, 5000.0)

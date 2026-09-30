@@ -21,3 +21,6 @@ __pycache__/
 
 # local tool configuration
 .claude/
+
+# Verification runs (evidence screenshots and notes)
+.design-steward/

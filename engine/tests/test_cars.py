@@ -120,3 +120,42 @@ def test_acceleration_ignores_laps_with_braking_or_lifting():
         lap_time=float(t[-1]),
     )
     assert all(value is None for value in full_throttle_acceleration(profile).values())
+
+
+def _corner_rows(driver, lap):
+    return pd.DataFrame(
+        {
+            "driver": driver,
+            "lap": lap,
+            "window": [0, 1, 2],
+            "time": [60.0, 25.0, 15.0],
+            "v_min": [None, 80.0, 200.0],
+            "v_fall": [3.0, None, None],
+        }
+    )
+
+
+def test_a_lap_without_window_metrics_falls_back_to_the_next_fastest_and_never_crashes():
+    laps = pd.DataFrame(
+        {
+            "driver": ["AAA", "AAA", "BBB"],
+            "lap": [1, 2, 1],
+            "lap_time": [90.0, 89.0, 91.0],  # AAA's fastest lap (2) has no metrics; BBB has none at all
+            "comparable": True,
+            "clean": True,
+            "team": ["Alpha", "Alpha", "Bravo"],
+            **{column: 300.0 for column in cars.TRAP_COLUMNS.values()},
+        }
+    )
+    lapstats = pd.DataFrame(
+        {
+            "driver": ["AAA", "AAA", "BBB"],
+            "lap": [1, 2, 1],
+            "top_speed": 320.0,
+            "shifts": 50.0,
+            **{column: 0.25 for column in cars.SHARE_COLUMNS.values()},
+        }
+    )
+    corners = _corner_rows("AAA", 1).set_index(["driver", "lap"]).sort_index()
+    rows = cars.driver_rows(WINDOWS, laps, corners, lapstats, "best")
+    assert [(r["driver"], r["laps"]) for r in rows] == [("AAA", [1])]

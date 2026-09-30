@@ -122,8 +122,9 @@ def project_monotone(
         j = int(np.argmin(d2))
         lateral = float(np.sqrt(d2[j]))
         if lateral > max_lateral_m:
-            # Lost: reseed from the global nearest vertex, but only accept it if
-            # it is plausibly ahead of where we were (never jump backwards).
+            # Lost: reseed from the global nearest vertex, but only accept it if it is plausibly
+            # ahead of where we were (never jump backwards). `prev_t` stays at the last placed
+            # sample, so the longer the car has been lost the further ahead it may have got.
             dist, idx = tree.query(xy[i])
             if dist <= max_lateral_m:
                 delta = (int(idx) - index) % nv
@@ -134,7 +135,7 @@ def project_monotone(
                     unwrapped_index += delta
                     s_out[i] = unwrapped_index * sp
                     lat_out[i] = float(dist)
-            prev_t = t[i]
+                    prev_t = t[i]
             continue
         step = int(window[j] - index) % nv
         if step > nv // 2:

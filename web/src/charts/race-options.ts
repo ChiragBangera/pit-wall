@@ -12,7 +12,7 @@ function neutralBands(neutralisations: Neutralisation[], pal: ChartPalette) {
   return {
     silent: true,
     animation: false,
-    label: { show: true, position: "insideTop" as const, color: pal.ink2, fontSize: 11, fontFamily: pal.font },
+    label: { show: true, position: "insideTop" as const, color: pal.ink2, fontSize: 12, fontFamily: pal.font },
     itemStyle: { color: pal.ink, opacity: 0.07 },
     data: neutralisations.map((n) => [
       { xAxis: n.start_lap, name: n.kind === "RED" ? "Red flag" : n.kind },

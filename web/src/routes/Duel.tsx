@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { buildDuelOption } from "@/charts/duel-option";
 import { Chart } from "@/charts/Chart";
-import { readPalette } from "@/charts/palette";
+import { usePalette } from "@/charts/usePalette";
 import { Breakdown } from "@/components/Breakdown";
 import { CornerTable } from "@/components/CornerTable";
 import { CoverageNotice } from "@/components/CoverageNotice";
@@ -12,6 +12,7 @@ import { LapPicker } from "@/components/LapPicker";
 import { PageNav } from "@/components/PageNav";
 import { QualityBadge } from "@/components/QualityBadge";
 import { QueryProblem } from "@/components/QueryProblem";
+import { SectionHead } from "@/components/SectionHead";
 import { Loading } from "@/components/Status";
 import { TimeSpent } from "@/components/TimeSpent";
 import { TrackMap } from "@/components/TrackMap";
@@ -21,8 +22,7 @@ import { formatDelta, formatLapTime } from "@/lib/format";
 import { useTheme } from "@/lib/theme";
 import type { SessionCode } from "@/lib/types";
 import { useElementWidth } from "@/lib/use-element-width";
-
-const YEAR = 2026;
+import { YEAR } from "@/lib/year";
 
 export function DuelPage() {
   const { round: roundParam, session: sessionParam } = useParams();
@@ -74,14 +74,13 @@ export function DuelPage() {
   const analysis = data?.analysis ?? null;
   const windows = analysis?.windows ?? [];
   const styles = useMemo(() => (data ? lapStyles(data.laps, theme) : []), [data, theme]);
+  const pal = usePalette(true);
   const chart = useMemo(
     () =>
-      data && meta.data && chartWidth > 0
-        ? buildDuelOption(data, styles, meta.data.circuit.corners, windows, activeWindow, readPalette(), chartWidth)
+      data && meta.data && pal && chartWidth > 0
+        ? buildDuelOption(data, styles, meta.data.circuit.corners, analysis?.windows ?? [], activeWindow, pal, chartWidth)
         : null,
-    // `styles` changes with the theme, which re-reads the palette
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [data, styles, meta.data, chartWidth, activeWindow],
+    [data, styles, meta.data, pal, chartWidth, activeWindow, analysis],
   );
   const noiseFloor = data?.noise_floor_s ?? 0.03;
   const active = windows.find((w) => w.index === activeWindow) ?? null;
@@ -175,15 +174,16 @@ export function DuelPage() {
             <aside className="space-y-8" aria-label="Where the gap came from">
               {analysis ? (
                 <section>
-                  <h2 className="text-[18px]">Where the gap came from</h2>
-                  <p className="mt-1 mb-3 text-[12px] text-ink-2">Lap time split by kind of stretch. The two laps add up to their official times.</p>
+                  <SectionHead title="Where the gap came from" note="Lap time split by kind of stretch. The two laps add up to their official times." />
                   <Breakdown labels={analysis.breakdown.labels} times={analysis.breakdown.times} counts={analysis.breakdown.counts} names={names} colors={colors} noise={noiseFloor} />
                 </section>
               ) : null}
               <section>
-                <h2 className="text-[18px]">Who gained where</h2>
-                <p className="mt-1 text-[12px] text-ink-2">{`Each 100 m is coloured by the quicker lap. Grey is within ±${noiseFloor.toFixed(2)} s, the measured timing noise.`}</p>
-                <div className="mt-3 max-w-[520px] bg-sheet p-3">
+                <SectionHead
+                  title="Who gained where"
+                  note={`Each 100 m is coloured by the quicker lap. Grey is within ±${noiseFloor.toFixed(2)} s, the measured timing noise.`}
+                />
+                <div className="max-w-[520px] bg-sheet p-3">
                   <TrackMap
                     outline={meta.data.circuit.outline}
                     rotation={meta.data.circuit.rotation}
@@ -204,7 +204,7 @@ export function DuelPage() {
             <>
               <div className="mt-10 grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-3">
                 <section id="evidence" data-section aria-label="What the data says">
-                  <h2 className="text-[18px]">What the data says</h2>
+                  <SectionHead title="What the data says" />
                   {evidence.length === 0 ? (
                     <p className="mt-2 text-[13px] text-ink-2">No stretch differed by more than the timing noise.</p>
                   ) : (
@@ -218,19 +218,19 @@ export function DuelPage() {
                   )}
                 </section>
                 <section aria-label="Lap context">
-                  <h2 className="text-[18px]">Are these laps comparable?</h2>
+                  <SectionHead title="Are these laps comparable?" />
                   <div className="mt-2"><LapContext laps={data.laps} analysis={analysis} /></div>
                 </section>
                 <section aria-label="Time spent">
-                  <h2 className="text-[18px]">How the lap was spent</h2>
+                  <SectionHead title="How the lap was spent" />
                   <div className="mt-2"><TimeSpent names={names} colors={colors} summaries={analysis.summaries} /></div>
                 </section>
               </div>
               <section id="corners" data-section aria-label="Corner by corner" className="mt-10">
-                <h2 className="text-[18px]">Corner by corner</h2>
-                <p className="mt-1 mb-3 max-w-[75ch] text-[12px] text-ink-2">
-                  Every stretch of the lap, cut at the same distances for both laps. Brake points are good to about ±15 m on a single lap, so small gaps read as ties.
-                </p>
+                <SectionHead
+                  title="Corner by corner"
+                  note="Every stretch of the lap, cut at the same distances for both laps. Brake points are good to about ±15 m on a single lap, so small gaps read as ties."
+                />
                 <CornerTable
                   windows={analysis.windows}
                   comparison={analysis.comparison}

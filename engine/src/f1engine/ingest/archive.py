@@ -10,16 +10,18 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import requests
 
-from f1engine import config
+from f1engine import config, fileio
 
 USER_AGENT = "Mozilla/5.0 (pit-wall local analysis)"
 TIMEOUT_S = 60
+ATTEMPTS = 3
 _LINE = re.compile(r"^(\d{2}):(\d{2}):(\d{2})\.(\d{3})(.*)$")
 
 
@@ -29,28 +31,35 @@ def feed_path(api_path: str, feed: str) -> Path:
     return config.RAW_DIR / relative / feed
 
 
+def _get(url: str) -> requests.Response:
+    """GET with a couple of retries: the archive drops a connection now and then (SSL EOF, resets)."""
+    for attempt in range(ATTEMPTS - 1):
+        try:
+            return requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT_S)
+        except (requests.ConnectionError, requests.Timeout):  # SSLError is a ConnectionError
+            time.sleep(1.5 * (attempt + 1))
+    return requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT_S)
+
+
 def fetch_feed(api_path: str, feed: str) -> str | None:
     """Text of a feed, downloading it once. Returns None if the archive has no such feed."""
     path = feed_path(api_path, feed)
     if path.exists():
         return path.read_text(encoding="utf-8")
     url = f"{config.ARCHIVE_BASE_URL.rstrip('/')}/{api_path.split('/static/', 1)[-1].strip('/')}/{feed}"
-    response = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT_S)
+    response = _get(url)
     if response.status_code in (403, 404):
         return None
     response.raise_for_status()
     text = response.content.decode("utf-8-sig")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".part")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+    fileio.write_text(path, text)
     return text
 
 
 def parse_stream(text: str) -> Iterator[tuple[float, Any]]:
     """Yield (seconds since the feed started, delta) for each update line."""
     for line in text.splitlines():
-        match = _LINE.match(line.strip("﻿"))
+        match = _LINE.match(line.strip("\ufeff"))
         if not match:
             continue
         h, m, s, ms, body = match.groups()

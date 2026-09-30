@@ -8,12 +8,16 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from f1engine import config
+from f1engine import config, fileio
 from f1engine.ingest import jolpica
 
 from . import artifacts
+
+# Results can still change while the stewards deal with protests and appeals. A copy fetched this long
+# after the race is taken as final and not asked for again.
+SETTLED_AFTER = timedelta(days=21)
 
 
 def _seconds(text: str | None) -> float | None:
@@ -33,11 +37,14 @@ def _number(value: str | None) -> float | None:
         return None
 
 
-def _team_names(year: int, rounds: list[int]) -> tuple[dict[str, dict], dict[str, str]]:
-    """Driver and team display info from our own sessions, and Jolpica constructor -> our team name."""
+def _driver_teams(year: int, rounds: list[int]) -> tuple[dict[str, dict], dict[int, dict[str, str]]]:
+    """Driver display info as of the latest round we hold, and which team each driver drove for in each."""
     drivers: dict[str, dict] = {}
+    per_round: dict[int, dict[str, str]] = {}
+    sessions = artifacts.available_sessions(year)
     for number in rounds:
-        for code in artifacts.available_sessions(year).get(number, []):
+        teams: dict[str, str] = {}
+        for code in sessions.get(number, []):
             meta = artifacts.read_meta(year, number, code)
             for d in (meta or {}).get("drivers", []):
                 drivers[d["abbr"]] = {
@@ -47,20 +54,31 @@ def _team_names(year: int, rounds: list[int]) -> tuple[dict[str, dict], dict[str
                     "team": d["team"],
                     "color": d["color"],
                 }
-    return drivers, {}
+                teams[d["abbr"]] = d["team"]
+        per_round[number] = teams
+    return drivers, per_round
+
+
+def _fetch_policy(event: dict) -> dict:
+    settled = datetime.fromisoformat(event["date"]).replace(tzinfo=UTC) + SETTLED_AFTER
+    return {"final_since": settled.timestamp()}
 
 
 def build_season(year: int) -> dict:
     schedule_path = config.DERIVED_DIR / str(year) / "schedule.json"
     events = json.loads(schedule_path.read_text()) if schedule_path.exists() else []
     available = artifacts.available_sessions(year)
-    drivers, _ = _team_names(year, sorted(available))
-    alias: dict[str, str] = {}  # Jolpica constructor name -> the team name used everywhere else
+    drivers, round_teams = _driver_teams(year, sorted(available))
+    # Jolpica constructor name -> the team name used everywhere else. It is re-learned from each round's
+    # own sessions, so a driver who changes team does not drag earlier rounds onto the new one, and a
+    # round without sessions here keeps the last mapping seen.
+    alias: dict[str, str] = {}
 
     rounds = []
     for event in events:
         number = event["round"]
-        race = jolpica.race_results(year, number)
+        policy = _fetch_policy(event)
+        race = jolpica.race_results(year, number, **policy)
         if not race:
             rounds.append(
                 {
@@ -72,10 +90,11 @@ def build_season(year: int) -> dict:
                 }
             )
             continue
+        teams = round_teams.get(number, {})
         for row in race:
-            code = row["Driver"]["code"]
-            if code in drivers:
-                alias[row["Constructor"]["name"]] = drivers[code]["team"]
+            team = teams.get(row["Driver"]["code"])
+            if team:
+                alias[row["Constructor"]["name"]] = team
         team_of = lambda row: alias.get(row["Constructor"]["name"], row["Constructor"]["name"])  # noqa: E731
         results = [
             {
@@ -103,7 +122,7 @@ def build_season(year: int) -> dict:
                 },
             )
         quali = []
-        for q in jolpica.qualifying_results(year, number):
+        for q in jolpica.qualifying_results(year, number, **policy):
             best = min(
                 (t for t in (_seconds(q.get("Q1")), _seconds(q.get("Q2")), _seconds(q.get("Q3"))) if t),
                 default=None,
@@ -138,8 +157,8 @@ def build_season(year: int) -> dict:
                 }
                 for p in race_artifact["pace"]
             ]
-        standings = jolpica.driver_standings(year, number)
-        constructors = jolpica.constructor_standings(year, number)
+        standings = jolpica.driver_standings(year, number, **policy)
+        constructors = jolpica.constructor_standings(year, number, **policy)
         sprint = [
             {
                 "code": s["Driver"]["code"],
@@ -147,7 +166,7 @@ def build_season(year: int) -> dict:
                 "grid": int(s["grid"]),
                 "points": float(s["points"]),
             }
-            for s in jolpica.sprint_results(year, number)
+            for s in jolpica.sprint_results(year, number, **policy)
         ]
         rounds.append(
             {
@@ -181,6 +200,5 @@ def build_season(year: int) -> dict:
         "team_colors": colours,
         "rounds": rounds,
     }
-    path = config.DERIVED_DIR / str(year) / "season.json"
-    path.write_text(json.dumps(season))
+    fileio.write_json(config.DERIVED_DIR / str(year) / "season.json", season)
     return season

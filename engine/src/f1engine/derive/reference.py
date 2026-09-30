@@ -7,7 +7,7 @@ import re
 
 import numpy as np
 
-from f1engine import config
+from f1engine import config, fileio
 
 from . import geometry as geo
 from .align import clean_positions
@@ -87,7 +87,5 @@ def get_reference(session, *, rebuild: bool = False) -> tuple[str, geo.Reference
         if existing is not None:
             return key, existing
     line = build_reference(session)
-    path = reference_path(key)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({**line.to_json(), "version": REFERENCE_VERSION}))
+    fileio.write_json(reference_path(key), {**line.to_json(), "version": REFERENCE_VERSION})
     return key, line

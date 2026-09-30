@@ -45,10 +45,6 @@ export function cycleTheme(): Preference {
   return next;
 }
 
-export function themePreference(): Preference {
-  return readPreference();
-}
-
 function subscribe(callback: () => void) {
   listeners.add(callback);
   const media = window.matchMedia("(prefers-color-scheme: dark)");

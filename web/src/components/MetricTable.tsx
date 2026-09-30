@@ -1,5 +1,5 @@
-import { onGround, type Theme } from "@/lib/colors";
 import { ScrollX } from "@/components/ScrollX";
+import { TeamDot } from "@/components/TeamDot";
 import type { CarTeam } from "@/lib/types";
 
 export interface Column {
@@ -14,7 +14,7 @@ export interface Column {
 }
 
 /** Teams down the side, one metric per column, each with a thin bar on the column's own scale. */
-export function MetricTable({ teams, columns, theme, caption }: { teams: CarTeam[]; columns: Column[]; theme: Theme; caption: string }) {
+export function MetricTable({ teams, columns, caption }: { teams: CarTeam[]; columns: Column[]; caption: string }) {
   const ranges = columns.map((c) => {
     const values = teams.map(c.get).filter((v): v is number => v != null);
     return { min: Math.min(...values), max: Math.max(...values) };
@@ -38,7 +38,7 @@ export function MetricTable({ teams, columns, theme, caption }: { teams: CarTeam
           {teams.map((t) => (
             <tr key={t.team} className="border-b border-rule">
               <th scope="row" className="whitespace-nowrap py-2 pr-4 text-left font-normal">
-                <span aria-hidden className="mr-2 inline-block size-2.5 rounded-full align-middle" style={{ background: onGround(t.color, theme) }} />
+                <TeamDot color={t.color} />
                 {t.team}
               </th>
               {columns.map((c, i) => {

@@ -1,6 +1,6 @@
 import type { LineStyle } from "@/lib/colors";
 import { escapeHtml as esc } from "@/lib/escape";
-import { formatDelta, formatLapTime } from "@/lib/format";
+import { formatDelta } from "@/lib/format";
 import type { CircuitWindow, Corner, DuelResponse } from "@/lib/types";
 import type { EChartsOption } from "./echarts";
 import type { ChartPalette } from "./palette";
@@ -102,7 +102,7 @@ export function buildDuelOption(
     .map((w) => [
       {
         xAxis: w.start,
-        name: (w.end - w.start) / metresPerPixel >= 26 ? w.name.replace(/^T/, "").replace("–T", "–") : "",
+        name: (w.end - w.start) / metresPerPixel >= 30 ? w.name.replace(/^T/, "").replace("–T", "–") : "",
         itemStyle: { color: pal.ink, opacity: w.index === activeWindow ? 0.16 : 0.05 },
       },
       { xAxis: w.end },
@@ -110,7 +110,7 @@ export function buildDuelOption(
   const bandArea = (labels: boolean) => ({
     silent: true,
     animation: false,
-    label: { show: labels, position: "insideTop" as const, color: pal.ink2, fontSize: 11, fontFamily: pal.font },
+    label: { show: labels, position: "insideTop" as const, color: pal.ink2, fontSize: 12, fontFamily: pal.font },
     data: bands,
   });
 
@@ -273,8 +273,4 @@ export function buildDuelOption(
     dataZoom: [{ type: "inside", xAxisIndex: [0, 1, 2, 3, 4], filterMode: "none", zoomOnMouseWheel: "ctrl", moveOnMouseMove: true, moveOnMouseWheel: false }],
   };
   return { option, height: layout.total };
-}
-
-export function lapLabel(lap: { driver: string; lap: number; lap_time: number; session: string }): string {
-  return `${lap.driver} ${lap.session} L${lap.lap} ${formatLapTime(lap.lap_time)}`;
 }

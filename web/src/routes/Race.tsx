@@ -3,12 +3,13 @@ import { ScrollX } from "@/components/ScrollX";
 import { useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { Chart } from "@/charts/Chart";
-import { readPalette } from "@/charts/palette";
+import { usePalette } from "@/charts/usePalette";
 import { buildGapChart, buildLapChart, buildLapTimesOption } from "@/charts/race-options";
 import { ChartTable } from "@/components/ChartTable";
 import { DriverChips } from "@/components/DriverChips";
 import { PageNav } from "@/components/PageNav";
 import { QueryProblem } from "@/components/QueryProblem";
+import { SectionHead } from "@/components/SectionHead";
 import { Loading } from "@/components/Status";
 import { StrategyStrip } from "@/components/StrategyStrip";
 import { raceQuery } from "@/lib/api";
@@ -18,8 +19,7 @@ import { compoundOf, finishingOrder, groupLaps, isRepresentative } from "@/lib/r
 import { useTheme } from "@/lib/theme";
 import type { Degradation, PitStop, RaceResponse, SessionCode } from "@/lib/types";
 import { useElementWidth } from "@/lib/use-element-width";
-
-const YEAR = 2026;
+import { YEAR } from "@/lib/year";
 
 function TyreChip({ compound }: { compound: string | null }) {
   const c = compoundOf(compound);
@@ -55,7 +55,7 @@ function PaceBars({ race, theme }: { race: RaceResponse; theme: ReturnType<typeo
   );
 }
 
-function DegradationTable({ rows, theme }: { rows: Degradation[]; theme: ReturnType<typeof useTheme> }) {
+function DegradationTable({ rows }: { rows: Degradation[] }) {
   const usable = rows.filter((r) => r.slope != null);
   const scale = 0.25;
   return (
@@ -101,12 +101,11 @@ function DegradationTable({ rows, theme }: { rows: Degradation[]; theme: ReturnT
           })}
         </tbody>
       </table>
-      <p className="sr-only">{theme}</p>
     </ScrollX>
   );
 }
 
-function PitTable({ pits, totalLaps }: { pits: PitStop[]; totalLaps: number }) {
+function PitTable({ pits }: { pits: PitStop[] }) {
   const rows = [...pits].sort((a, b) => a.lap - b.lap || a.driver.localeCompare(b.driver));
   return (
     <ScrollX label="Pit stops, scrolls sideways">
@@ -134,7 +133,7 @@ function PitTable({ pits, totalLaps }: { pits: PitStop[]; totalLaps: number }) {
               <td className="py-2 pr-3">{p.pit_lane_time != null ? p.pit_lane_time.toFixed(1) : "–"}</td>
               <td className="py-2 pr-3">{p.stationary != null ? p.stationary.toFixed(1) : "–"}</td>
               <td className="py-2 pr-3">{p.position_before ?? "–"} to {p.position_after ?? "–"}</td>
-              <td className="py-2 text-ink-2">{p.under_neutralisation ? "Under Safety Car or flag" : p.lap >= totalLaps ? "" : ""}</td>
+              <td className="py-2 text-ink-2">{p.under_neutralisation ? "Under Safety Car or flag" : ""}</td>
             </tr>
           ))}
         </tbody>
@@ -166,7 +165,7 @@ export function RacePage() {
     setParams({ drivers: next.join(",") }, { replace: true });
   };
 
-  const pal = useMemo(() => (data ? readPalette() : null), [data, theme]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pal = usePalette(data != null);
   const lapChart = useMemo(() => (data && groups && pal && lapWidth > 0 ? buildLapChart(data, groups, params.get("drivers") ? selected : [], pal, theme, lapWidth) : null), [data, groups, pal, theme, lapWidth, selected, params]);
   const gapChart = useMemo(() => (data && groups && pal ? buildGapChart(data, groups, selected.slice(0, 8), pal, theme) : null), [data, groups, pal, theme, selected]);
   const yRange = useMemo<[number, number]>(() => {
@@ -206,30 +205,37 @@ export function RacePage() {
 
       <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
         <section id="pace" data-section aria-label="Race pace">
-          <h2 className="text-[18px]">Race pace</h2>
-          <p className="mt-1 mb-3 text-[12px] text-ink-2">{`Median clean lap, adjusted to the same fuel load (about ${data.fuel_effect_s_per_lap.toFixed(3)} s per lap of fuel burnt, an assumption). Gap to the quickest.`}</p>
+          <SectionHead
+            title="Race pace"
+            note={`Median clean lap, adjusted to the same fuel load (about ${data.fuel_effect_s_per_lap.toFixed(3)} s per lap of fuel burnt, an assumption). Gap to the quickest.`}
+          />
           <PaceBars race={data} theme={theme} />
         </section>
         <section id="strategy" data-section aria-label="Tyre strategy">
-          <h2 className="text-[18px]">Strategy</h2>
-          <p className="mt-1 mb-3 text-[12px] text-ink-2">Tyre stints in finishing order. Black ticks are pit stops; shaded bands are neutralisations. S soft, M medium, H hard.</p>
+          <SectionHead
+            title="Strategy"
+            note="Tyre stints in finishing order. Black ticks are pit stops; shaded bands are neutralisations. S soft, M medium, H hard."
+          />
           <div ref={stripBox} className="bg-sheet p-2">
             {stripWidth > 0 ? (
-              <StrategyStrip order={order} stints={data.stints} pits={data.pit_stops} neutralisations={data.neutralisations} totalLaps={data.total_laps} retirement={retirement} width={Math.max(stripWidth - 16, 420)} />
+              <ScrollX label="Tyre strategy by driver, scrolls sideways">
+                <StrategyStrip order={order} stints={data.stints} pits={data.pit_stops} neutralisations={data.neutralisations} totalLaps={data.total_laps} retirement={retirement} width={Math.max(stripWidth - 16, 420)} />
+              </ScrollX>
             ) : null}
           </div>
         </section>
       </div>
 
       <section className="mt-10" aria-label="Drivers to follow">
-        <h2 className="text-[18px]">Follow drivers</h2>
-        <p className="mt-1 mb-3 text-[12px] text-ink-2">The picks below highlight the lap chart and choose the drivers in the gap and lap-time charts.</p>
+        <SectionHead title="Follow drivers" note="The picks below highlight the lap chart and choose the drivers in the gap and lap-time charts." />
         <DriverChips drivers={chipDrivers} selected={selected} onToggle={toggle} theme={theme} label="Drivers" />
       </section>
 
       <section id="lap-chart" data-section className="mt-8" aria-label="Lap chart">
-        <h2 className="text-[18px]">Lap chart</h2>
-        <p className="mt-1 mb-3 text-[12px] text-ink-2">Race position at the end of every lap. Rings mark pit stops; teammates share a colour and the second is dashed.</p>
+        <SectionHead
+          title="Lap chart"
+          note="Race position at the end of every lap. Rings mark pit stops; teammates share a colour and the second is dashed."
+        />
         <div ref={lapBox} className="bg-sheet px-1 py-2">
           {lapChart ? <Chart option={lapChart.option} height={lapChart.height} label="Race position of every driver by lap" /> : null}
         </div>
@@ -241,8 +247,10 @@ export function RacePage() {
       </section>
 
       <section id="gap" data-section className="mt-10" aria-label="Gap to the leader">
-        <h2 className="text-[18px]">Gap to the leader</h2>
-        <p className="mt-1 mb-3 text-[12px] text-ink-2">Seconds behind the leader at the end of each lap, for the drivers followed above. Lines drop when a car is caught in traffic or pits, and bunch up under the Safety Car.</p>
+        <SectionHead
+          title="Gap to the leader"
+          note="Seconds behind the leader at the end of each lap, for the drivers followed above. Lines drop when a car is caught in traffic or pits, and bunch up under the Safety Car."
+        />
         <div className="bg-sheet px-1 py-2">
           {gapChart ? <Chart option={gapChart.option} height={gapChart.height} label="Gap to the race leader by lap" /> : null}
         </div>
@@ -254,14 +262,16 @@ export function RacePage() {
       </section>
 
       <section id="lap-times" data-section className="mt-10" aria-label="Lap times and tyres">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-[18px]">Lap times and tyres</h2>
-          <label className="flex items-center gap-2 text-[13px] text-ink-2">
-            <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
-            Show Safety Car, pit and first laps
-          </label>
-        </div>
-        <p className="mt-1 mb-3 text-[12px] text-ink-2">Each dot is a lap in its tyre's colour. Lines join laps within a stint, so a slope is wear and a step at the start of a stint is a fresh set.</p>
+        <SectionHead
+          title="Lap times and tyres"
+          action={
+            <label className="flex items-center gap-2 text-[13px] text-ink-2">
+              <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
+              Show Safety Car, pit and first laps
+            </label>
+          }
+          note="Each dot is a lap in its tyre's colour. Lines join laps within a stint, so a slope is wear and a step at the start of a stint is a fresh set."
+        />
         <div className="mb-3 flex flex-wrap gap-4 text-[12px] text-ink-2">
           {["SOFT", "MEDIUM", "HARD", "INTERMEDIATE", "WET"].map((c) => (
             <span key={c} className="flex items-center gap-1.5"><TyreChip compound={c} />{compoundOf(c).label}</span>
@@ -280,22 +290,23 @@ export function RacePage() {
       </section>
 
       <section id="tyre-wear" data-section className="mt-10" aria-label="Tyre wear">
-        <h2 className="text-[18px]">Tyre wear</h2>
-        <p className="mt-1 mb-3 max-w-[80ch] text-[12px] text-ink-2">
-          Seconds lost per lap as the tyres age, from clean green laps. A car also gets lighter and quicker as fuel burns, which hides wear, so the figure adds back an assumed fuel effect; raw slope is before that. Fuel and tyre age change together, so treat small numbers and short stints as unreliable.
-        </p>
-        <DegradationTable rows={data.degradation} theme={theme} />
+        <SectionHead
+          title="Tyre wear"
+          note="Seconds lost per lap as the tyres age, from clean green laps. A car also gets lighter and quicker as fuel burns, which hides wear, so the figure adds back an assumed fuel effect; raw slope is before that. Fuel and tyre age change together, so treat small numbers and short stints as unreliable."
+        />
+        <DegradationTable rows={data.degradation} />
       </section>
 
       <section id="pit-stops" data-section className="mt-10" aria-label="Pit stops">
-        <h2 className="text-[18px]">Pit stops</h2>
-        <p className="mt-1 mb-3 max-w-[80ch] text-[12px] text-ink-2">{`Pit-lane time is from timing for every stop. Stationary time is only published for some stops (${data.official_stops_published} in this race).`}</p>
-        <PitTable pits={data.pit_stops} totalLaps={data.total_laps} />
+        <SectionHead
+          title="Pit stops"
+          note={`Pit-lane time is from timing for every stop. Stationary time is only published for some stops (${data.official_stops_published} in this race).`}
+        />
+        <PitTable pits={data.pit_stops} />
       </section>
 
       <section id="overtakes" data-section className="mt-10 mb-10" aria-label="Overtakes">
-        <h2 className="text-[18px]">Overtakes</h2>
-        <p className="mt-1 mb-3 text-[12px] text-ink-2">On-track passes counted in the official timing feed.</p>
+        <SectionHead title="Overtakes" note="On-track passes counted in the official timing feed." />
         <ul className="max-w-md space-y-1.5">
           {overtakers.map(([driver, count]) => (
             <li key={driver} className="grid grid-cols-[40px_1fr_28px] items-center gap-2 text-[13px]">

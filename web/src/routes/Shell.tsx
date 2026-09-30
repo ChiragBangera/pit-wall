@@ -6,8 +6,7 @@ import { Loading } from "@/components/Status";
 import { scheduleQuery } from "@/lib/api";
 import { cycleTheme, usePreference } from "@/lib/theme";
 import type { SessionCode } from "@/lib/types";
-
-const YEAR = 2026;
+import { YEAR } from "@/lib/year";
 
 const LENSES = [
   { to: "debrief", label: "Debrief" },
