@@ -4,6 +4,7 @@ import { formatDelta } from "@/lib/format";
 import type { CircuitWindow, Corner, DuelResponse } from "@/lib/types";
 import type { EChartsOption } from "./echarts";
 import type { ChartPalette } from "./palette";
+import { endLabelSeries, lastPoint } from "./series-label";
 
 const GAP = 34;
 const TITLE_OFFSET = 22;
@@ -167,7 +168,6 @@ export function buildDuelOption(
     series.push(
       line(i, 0, lap.speed, {
         name: lap.label,
-        endLabel: { show: true, formatter: lap.label, color: styles[i]?.color, fontSize: 12, fontFamily: pal.font, fontWeight: 600 },
         markArea: i === 0 ? bandArea(true) : undefined,
       }),
     );
@@ -221,6 +221,11 @@ export function buildDuelOption(
   });
 
   data.laps.forEach((lap, i) => series.push({ ...line(i, 4, lap.gear, { lineStyle: strokeOf(i, 1.6) }), step: "end" }));
+  const speedEnds = data.laps.flatMap((lap, i) => {
+    const end = lastPoint(pairs(lap.speed) as [number, number | null][]);
+    return end ? [{ name: lap.label, x: end[0], y: end[1], color: styles[i]?.color, weight: 600 }] : [];
+  });
+  series.push(endLabelSeries(speedEnds, pal, { xAxisIndex: 0, yAxisIndex: 0 }));
 
   const text = (value: string, x: number, y: number, color: string, align: "left" | "right" = "left") => ({
     type: "text" as const,
@@ -240,10 +245,19 @@ export function buildDuelOption(
     text("Distance, m", right, layout.grids[4]!.top + layout.grids[4]!.height + 6, pal.ink2, "right"),
   ];
   if (count === 2) {
-    graphic.push(
-      text(`${data.laps[1]?.label} ahead`, right, titleY(1), styles[1]?.color ?? pal.ink, "right"),
-      text(`${data.laps[0]?.label} ahead`, right + (data.laps[1]?.label.length ?? 3) * 8 + 92, titleY(1), styles[0]?.color ?? pal.ink, "right"),
-    );
+    // Key for the gap fill: a swatch in each lap's colour, the words in ink (team colours are too
+    // light to read as text). The group is right-aligned as a whole; the estimate only spaces items.
+    const children: object[] = [];
+    let x = 0;
+    for (const i of [0, 1]) {
+      const label = `${data.laps[i]?.label} ahead`;
+      children.push(
+        { type: "rect", shape: { x, y: 2, width: 10, height: 10, r: 2 }, style: { fill: styles[i]?.color ?? pal.ink3 } },
+        { type: "text", x: x + 15, y: 0, style: { text: label, fill: pal.ink2, font: `600 12px ${pal.font}` } },
+      );
+      x += 15 + label.length * 7 + 18;
+    }
+    graphic.push({ type: "group", silent: true, right, top: titleY(1), children });
   }
 
   const option: EChartsOption = {

@@ -4,6 +4,7 @@ import type { CarTeam } from "@/lib/types";
 import { onGround, type Theme } from "@/lib/colors";
 import type { EChartsOption } from "./echarts";
 import type { ChartPalette } from "./palette";
+import { END_LABELS, endLabelSeries, lastPoint, tooltipName } from "./series-label";
 
 const ROW = 34;
 
@@ -195,22 +196,31 @@ export function buildAccelOption(teams: CarTeam[], pal: ChartPalette, theme: The
       axisLabel: { color: pal.ink2, fontSize: 12, formatter: (v: number) => (relative && v > 0 ? `+${v}` : `${v}`) },
       splitLine: { lineStyle: { color: pal.rule, opacity: 0.55 } },
     },
-    series: usable.map((t) => {
-      const color = onGround(t.color, theme);
-      return {
-        name: t.team,
-        type: "line" as const,
-        showSymbol: true,
-        symbolSize: 6,
-        connectNulls: false,
-        data: bands.map((b) => value(t, b.key)),
-        lineStyle: { width: 2, color },
-        itemStyle: { color },
-        emphasis: { focus: "series" as const, lineStyle: { width: 3.5 } },
-        blur: { lineStyle: { opacity: 0.25 } },
-        endLabel: { show: true, formatter: t.team.replace(" Racing", "").replace(" F1 Team", ""), color, fontSize: 12, fontFamily: pal.font, fontWeight: 600 },
-      };
-    }),
+    series: [
+      ...usable.map((t) => {
+        const color = onGround(t.color, theme);
+        return {
+          name: t.team,
+          type: "line" as const,
+          showSymbol: true,
+          symbolSize: 6,
+          connectNulls: false,
+          data: bands.map((b) => value(t, b.key)),
+          lineStyle: { width: 2, color },
+          itemStyle: { color },
+          emphasis: { focus: "series" as const, lineStyle: { width: 3.5 } },
+          blur: { lineStyle: { opacity: 0.25 } },
+        };
+      }),
+      endLabelSeries(
+        usable.flatMap((t) => {
+          const end = lastPoint(bands.map((b, i) => [i, value(t, b.key)] as [number, number | null]));
+          const name = t.team.replace(" Racing", "").replace(" F1 Team", "");
+          return end ? [{ name, x: end[0], y: end[1], color: onGround(t.color, theme), weight: 600 }] : [];
+        }),
+        pal,
+      ),
+    ],
     tooltip: {
       trigger: "axis",
       backgroundColor: pal.sheet,
@@ -218,9 +228,9 @@ export function buildAccelOption(teams: CarTeam[], pal: ChartPalette, theme: The
       padding: [8, 10],
       confine: true,
       formatter: (params: unknown) => {
-        const list = (params as { seriesName: string; value: number | null; axisValue: string; color: string }[]).filter((p) => p.value != null);
+        const list = (params as { seriesName: string; value: number | null; axisValue: string; color: string }[]).filter((p) => p.seriesName !== END_LABELS && p.value != null);
         if (!list.length) return "";
-        const rows = [...list].sort((a, b) => (b.value ?? 0) - (a.value ?? 0)).map((p) => `<div><b style="color:${p.color}">${esc(p.seriesName)}</b> &nbsp;${relative && (p.value ?? 0) > 0 ? "+" : ""}${(p.value ?? 0).toFixed(2)} m/s²</div>`).join("");
+        const rows = [...list].sort((a, b) => (b.value ?? 0) - (a.value ?? 0)).map((p) => `<div>${tooltipName(p.seriesName, p.color)} &nbsp;${relative && (p.value ?? 0) > 0 ? "+" : ""}${(p.value ?? 0).toFixed(2)} m/s²</div>`).join("");
         return `<div style="font-size:12px;color:${pal.ink}"><div style="font-weight:600;margin-bottom:4px">${list[0]?.axisValue} km/h, full throttle</div>${rows}</div>`;
       },
     },

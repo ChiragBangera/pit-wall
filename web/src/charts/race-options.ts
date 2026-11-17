@@ -1,10 +1,10 @@
 import { onGround, type Theme } from "@/lib/colors";
-import { escapeHtml as esc } from "@/lib/escape";
 import { formatLapAxis, formatLapTime } from "@/lib/format";
 import { compoundOf, isRepresentative, type LapPoint } from "@/lib/race";
 import type { Neutralisation, RaceResponse } from "@/lib/types";
 import type { EChartsOption } from "./echarts";
 import type { ChartPalette } from "./palette";
+import { END_LABELS, endLabelSeries, lastPoint, tooltipName } from "./series-label";
 
 type Groups = Map<string, LapPoint[]>;
 
@@ -51,7 +51,6 @@ export function buildLapChart(race: RaceResponse, groups: Groups, selected: stri
       z: on ? 4 : 2,
       data: points.map((p) => [p.lap, p.position]),
       lineStyle: { width: on ? (focus ? 3 : 2) : 1.2, color: style.color, opacity: on ? 1 : 0.28, type: style.dash ? "dashed" : "solid" },
-      endLabel: { show: width > 560, formatter: d.abbr, color: on ? style.color : pal.ink3, fontSize: 12, fontFamily: pal.font, fontWeight: on ? 700 : 500 },
       markArea: i === 0 ? neutralBands(race.neutralisations, pal) : undefined,
     };
   });
@@ -64,6 +63,16 @@ export function buildLapChart(race: RaceResponse, groups: Groups, selected: stri
     pitPoints.push({ value: [p.lap, pos], itemStyle: { color: pal.sheet, borderColor: styles.get(p.driver)?.color, borderWidth: 2 } });
   }
   series.push({ name: "Pit stop", type: "scatter", symbolSize: 8, z: 6, silent: true, data: pitPoints });
+  // Driver names sit above the pit-stop rings: a car that retires mid-race has its name inside the
+  // plot, where the next lap's rings would otherwise cover the first letters.
+  if (width > 560) {
+    const ends = order.flatMap((d) => {
+      const end = lastPoint((groups.get(d.abbr) ?? []).map((p) => [p.lap, p.position] as [number, number | null]));
+      const on = !focus || selected.includes(d.abbr);
+      return end ? [{ name: d.abbr, x: end[0], y: end[1], color: styles.get(d.abbr)?.color, muted: !on, weight: on ? 700 : 500 }] : [];
+    });
+    series.push(endLabelSeries(ends, pal));
+  }
 
   const option: EChartsOption = {
     animation: false,
@@ -80,10 +89,10 @@ export function buildLapChart(race: RaceResponse, groups: Groups, selected: stri
       padding: [8, 10],
       confine: true,
       formatter: (params: unknown) => {
-        const list = (params as { seriesName: string; value: number[] }[]).filter((p) => p.seriesName !== "Pit stop" && p.value);
+        const list = (params as { seriesName: string; value: number[] }[]).filter((p) => p.seriesName !== "Pit stop" && p.seriesName !== END_LABELS && p.value);
         if (!list.length) return "";
         const lap = list[0]!.value[0];
-        const rows = [...list].sort((a, b) => (a.value[1] ?? 0) - (b.value[1] ?? 0)).map((p) => `<div style="display:flex;gap:8px"><span style="width:22px;text-align:right;color:${pal.ink2}">P${p.value[1]}</span><b style="color:${styles.get(p.seriesName)?.color}">${esc(p.seriesName)}</b></div>`).join("");
+        const rows = [...list].sort((a, b) => (a.value[1] ?? 0) - (b.value[1] ?? 0)).map((p) => `<div style="display:flex;gap:8px"><span style="width:22px;text-align:right;color:${pal.ink2}">P${p.value[1]}</span>${tooltipName(p.seriesName, styles.get(p.seriesName)?.color, styles.get(p.seriesName)?.dash)}</div>`).join("");
         return `<div style="font-size:12px;color:${pal.ink};column-count:2;column-gap:18px"><div style="font-weight:600;margin-bottom:4px;column-span:all">Order at the end of lap ${lap}</div>${rows}</div>`;
       },
     },
@@ -102,10 +111,18 @@ export function buildGapChart(race: RaceResponse, groups: Groups, selected: stri
       silent: true,
       data: (groups.get(abbr) ?? []).filter((p) => p.gap != null).map((p) => [p.lap, p.gap]),
       lineStyle: { width: 2, color: style.color, type: style.dash ? "dashed" : "solid" },
-      endLabel: { show: true, formatter: abbr, color: style.color, fontSize: 12, fontFamily: pal.font, fontWeight: 700 },
       markArea: i === 0 ? neutralBands(race.neutralisations, pal) : undefined,
     };
   });
+  series.push(
+    endLabelSeries(
+      selected.flatMap((abbr) => {
+        const end = lastPoint((groups.get(abbr) ?? []).map((p) => [p.lap, p.gap] as [number, number | null]));
+        return end ? [{ name: abbr, x: end[0], y: end[1], color: styles.get(abbr)?.color }] : [];
+      }),
+      pal,
+    ),
+  );
   const option: EChartsOption = {
     animation: false,
     textStyle: { fontFamily: pal.font },
@@ -121,9 +138,9 @@ export function buildGapChart(race: RaceResponse, groups: Groups, selected: stri
       padding: [8, 10],
       confine: true,
       formatter: (params: unknown) => {
-        const list = params as { seriesName: string; value: number[] }[];
+        const list = (params as { seriesName: string; value: number[] }[]).filter((p) => p.seriesName !== END_LABELS);
         if (!list.length) return "";
-        const rows = list.map((p) => `<div><b style="color:${styles.get(p.seriesName)?.color}">${esc(p.seriesName)}</b> &nbsp;${(p.value[1] ?? 0).toFixed(1)} s</div>`).join("");
+        const rows = list.map((p) => `<div>${tooltipName(p.seriesName, styles.get(p.seriesName)?.color, styles.get(p.seriesName)?.dash)} &nbsp;${(p.value[1] ?? 0).toFixed(1)} s</div>`).join("");
         return `<div style="font-size:12px;color:${pal.ink}"><div style="font-weight:600;margin-bottom:4px">Gap to the leader, end of lap ${list[0]?.value[0]}</div>${rows}</div>`;
       },
     },

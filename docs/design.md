@@ -45,4 +45,4 @@ Team colours are read from the session (FastF1 `TeamColor`); a light or dark out
 
 ## Chart rules (from the `dataviz` method)
 
-Lines 2 px, markers ≥ 8 px, fills at 18–24 % opacity; legend always present for ≥ 2 series plus direct end labels; one axis per chart (never dual); recessive grid; hover crosshair on every line chart; a table view for each chart (planned); palettes are checked with the dataviz validator against both grounds.
+Lines 2 px, markers ≥ 8 px, fills at 18–24 % opacity; legend always present for ≥ 2 series plus direct end labels; series names (end labels, tooltips, keys) are written in ink beside a dot or line in the series colour, never in the colour itself (most team colours are below 3:1 as text on the chart surface), and end labels sit on their own layer so names of lines that finish close together are spread apart; one axis per chart (never dual); recessive grid; hover crosshair on every line chart; a table view for each chart (planned); palettes are checked with the dataviz validator against both grounds.

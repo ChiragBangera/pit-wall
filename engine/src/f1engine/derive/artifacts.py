@@ -212,7 +212,10 @@ def build_meta(session, aligned: AlignedSession, year: int, round_number: int, c
     }
 
 
-def write_session(session, aligned: AlignedSession, year: int, round_number: int, code: str) -> Path:
+def write_session(
+    session, aligned: AlignedSession, year: int, round_number: int, code: str
+) -> tuple[Path, bool]:
+    """Write a session's artifacts. Returns the folder and whether race analytics (race.json) were written."""
     directory = session_dir(year, round_number, code)
     fileio.write_parquet(directory / "laps.parquet", aligned.laps)
     samples = aligned.samples.astype(
@@ -238,7 +241,8 @@ def write_session(session, aligned: AlignedSession, year: int, round_number: int
         fileio.write_json(directory / "race.json", race)
     except Exception:  # race analytics are additive; never lose the telemetry artifacts over them
         logging.getLogger(__name__).exception("race analytics failed for %s R%s %s", year, round_number, code)
-    return directory
+        return directory, False
+    return directory, True
 
 
 def _stamp(path: Path) -> int:

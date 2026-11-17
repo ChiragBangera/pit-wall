@@ -10,6 +10,8 @@ import time
 
 from f1engine import config, fileio
 
+RACE_SESSIONS = ("R", "S")
+
 
 def _quiet_fastf1() -> None:
     logging.getLogger("fastf1").setLevel(logging.WARNING)
@@ -85,7 +87,7 @@ def cmd_sync(args: argparse.Namespace) -> int:
         try:
             circuit, ref = reference.get_reference(session)
             aligned = laps_mod.align_session(session, ref, circuit)
-            path = artifacts.write_session(session, aligned, args.year, args.round, code)
+            path, race_written = artifacts.write_session(session, aligned, args.year, args.round, code)
         except Exception as exc:  # one bad session (for example missing position data) must not stop the run
             print(
                 f"R{args.round:02d} {code}: FAILED to derive ({type(exc).__name__}: {str(exc)[:100]})",
@@ -100,6 +102,14 @@ def cmd_sync(args: argparse.Namespace) -> int:
             f"({time.time() - t0:.0f}s)",
             flush=True,
         )
+        if not race_written:
+            # The race and sprint pages are built from race.json; for other sessions it is extra detail.
+            # A previous race.json, if any, is left as it was.
+            print(
+                f"R{args.round:02d} {code}: race analytics were not written (see the error above)", flush=True
+            )
+            if code in RACE_SESSIONS:
+                failed.append(code)
 
     from f1engine.derive import round as round_mod
 

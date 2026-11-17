@@ -9,6 +9,8 @@ import {
   TooltipComponent,
 } from "echarts/components";
 import * as echarts from "echarts/core";
+// Needed for `labelLayout` (spreading line names that would overlap); without it the option is ignored.
+import { LabelLayout } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
 
 echarts.use([
@@ -23,6 +25,7 @@ echarts.use([
   MarkLineComponent,
   MarkAreaComponent,
   GraphicComponent,
+  LabelLayout,
   CanvasRenderer,
 ]);
 
