@@ -102,6 +102,7 @@ function Waiting({
   const active = archive?.active?.join("/") === path;
   const { dataUpdatedAt } = useQuery(scheduleQuery(year));
   const future = item && Date.parse(item.available_at) > dataUpdatedAt;
+  const noLaps = item?.no_laps_retry_at && Date.parse(item.no_laps_retry_at) > dataUpdatedAt;
   return (
     <section className="panel waiting">
       <h1>{item?.name ?? "Session unavailable"}</h1>
@@ -113,18 +114,25 @@ function Waiting({
               { dateStyle: "long", timeStyle: "short" },
             )}
           </p>
-          <p>
-            {future
-              ? "Telemetry loads automatically after the session ends and the archive is published."
-              : active
-                ? "Downloading and checking lap times. This page will open automatically."
-                : !archive?.enabled
-                  ? "This session is not cached. Automatic downloads are off."
-                  : archive.failed.some((j) => j.join("/") === path)
-                    ? "The archive was unavailable. A retry is scheduled."
-                    : "Queued for automatic download. This page updates when the data is ready."}
-          </p>
-          {!future && !active && archive?.enabled ? (
+          {noLaps ? (
+            <p>
+              The published session has no timed flying laps.
+              {archive?.enabled && " Pit Wall checks daily for corrections."}
+            </p>
+          ) : (
+            <p>
+              {future
+                ? "Telemetry loads automatically after the session ends and the archive is published."
+                : active
+                  ? "Downloading and checking lap times. This page will open automatically."
+                  : !archive?.enabled
+                    ? "This session is not cached. Automatic downloads are off."
+                    : archive.failed.some((j) => j.join("/") === path)
+                      ? "The archive was unavailable. A retry is scheduled."
+                      : "Queued for automatic download. This page updates when the data is ready."}
+            </p>
+          )}
+          {!noLaps && !future && !active && archive?.enabled ? (
             <button
               className="ctrl"
               disabled={priority}

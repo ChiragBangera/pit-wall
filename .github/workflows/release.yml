@@ -7,10 +7,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: desktop-release
-  cancel-in-progress: false
-
 env:
   RELEASE_VERSION: 0.2.${{ github.run_number }}
   CARGO_TERM_COLOR: never
@@ -77,6 +73,9 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-24.04
+    concurrency:
+      group: desktop-release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -94,6 +93,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="v$RELEASE_VERSION"
+          # Builds can finish out of order. Never move the public update feed backwards.
+          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          if [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ "$(printf '%s\n' "$tag" "$latest" | sort -V | tail -1)" == "$latest" ]]; then
+            echo "$latest is already published. Skipping $tag."
+            exit 0
+          fi
           if gh release view "$tag" --json isDraft --jq .isDraft | grep -qx false; then
             echo "Version already released"
             exit 0

@@ -56,6 +56,10 @@ def schedule(year: int) -> list[dict]:
                 files.append("race.json")
             if all((folder / name).is_file() for name in files):
                 event["available"].append(code)
+            elif item.get("key") and code.startswith("FP"):
+                marker = config.RAW_DIR / "openf1" / str(item["key"]) / "no-flying-laps.json"
+                with suppress(FileNotFoundError, ValueError, KeyError):
+                    item["no_laps_retry_at"] = as_utc(json.loads(marker.read_text())["retry_at"]).isoformat()
             item["available_at"] = available_at(item).isoformat()
     return events
 
@@ -72,7 +76,7 @@ def discover(now: datetime) -> tuple[list[int], list[Job], Job | None]:
                 job = (year, event["round"], s["code"])
                 if s["code"] in event["available"]:
                     ready.append((as_utc(s["start"]), job))
-                elif year >= now.year - 1 and available_at(s) <= now:
+                elif year >= now.year - 1 and as_utc(s.get("no_laps_retry_at", s["available_at"])) <= now:
                     waiting.append((as_utc(s["start"]), job))
     return years, [job for _, job in sorted(waiting, reverse=True)], max(ready)[1] if ready else None
 
@@ -97,7 +101,7 @@ class Refresher:
             pending=len(pending),
             active=self.active,
             enabled=self.enabled,
-            failed=list(self.retry),
+            failed=[j for j in self.retry if not j[1] or j in pending],
         )
 
     async def run(self, job: Job):

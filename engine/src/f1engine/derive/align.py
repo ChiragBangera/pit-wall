@@ -89,20 +89,25 @@ def estimate_clock_lag(
     speed_pos = (np.hypot(*np.diff(xy, axis=0).T)[ok] / dt[ok]) * 3.6
     if len(mid) < 50:
         return 0.0
-    grid = np.arange(max(t_car[0], mid[0]) + 2.0, min(t_car[-1], mid[-1]) - 2.0, step_s)
+    start = max(t_car[0], mid[0]) + 2.0
+    end = min(t_car[-1], mid[-1]) - 2.0
+    # Malformed timestamps must never allocate a grid spanning days between meetings.
+    if not np.isfinite([start, end]).all() or end - start > 13 * 3600:
+        return 0.0
+    grid = np.arange(start, end, step_s)
     if len(grid) < 200:
         return 0.0
     car_on_grid = np.interp(grid, t_car, speed_kph)
     lags = np.arange(-max_lag_s, max_lag_s + 1e-9, step_s)
     best_lag, best_score = 0.0, -np.inf
     moving = car_on_grid > 60
+    if moving.sum() < 100:
+        return 0.0
+    grid = grid[moving]
+    car_on_grid = car_on_grid[moving]
     for lag in lags:
         pos_on_grid = np.interp(grid + lag, mid, speed_pos)
-        use = moving & (np.interp(grid + lag, mid, np.ones_like(mid)) > 0)
-        if use.sum() < 100:
-            continue
-        a, b = car_on_grid[use], pos_on_grid[use]
-        score = -np.mean(np.abs(a - b))
+        score = -np.mean(np.abs(car_on_grid - pos_on_grid))
         if score > best_score:
             best_score, best_lag = score, float(lag)
     return best_lag

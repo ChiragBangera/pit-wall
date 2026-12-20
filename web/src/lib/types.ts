@@ -9,7 +9,13 @@ export interface ScheduleEvent {
   country: string;
   date: string;
   format: string;
-  sessions: { code: SessionCode; name: string; start: string; available_at: string }[];
+  sessions: {
+    code: SessionCode;
+    name: string;
+    start: string;
+    available_at: string;
+    no_laps_retry_at?: string;
+  }[];
   available: SessionCode[];
 }
 

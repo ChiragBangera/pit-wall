@@ -95,3 +95,16 @@ def test_throttle_sentinel_is_masked_not_clipped():
     cleaned = align.clean_car(frame)
     assert cleaned["Throttle"].iloc[:100].isna().all()
     assert (cleaned["Throttle"].iloc[100:] == 60.0).all()
+
+
+def test_lag_estimation_rejects_gaps_between_weekends(monkeypatch):
+    t = np.arange(100) * 0.25
+    t[50:] += 12 * 86400
+    xy = np.column_stack([t * 60, t * 0])
+    speed = np.full_like(t, 216)
+
+    def unexpected_grid(*args):
+        raise AssertionError("Refusing to interpolate over a 12-day gap")
+
+    monkeypatch.setattr(align.np, "arange", unexpected_grid)
+    assert align.estimate_clock_lag(t, speed, t, xy) == 0

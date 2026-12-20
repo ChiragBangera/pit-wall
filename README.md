@@ -8,8 +8,8 @@ A local Formula 1 telemetry workbench for comparing drivers, cars and circuits. 
 
 | Platform | Download | First launch |
 |---|---|---|
-| macOS on Apple Silicon | [Apple Silicon ZIP](https://github.com/ChiragBangera/pit-wall/releases/latest/download/Pit-Wall-macOS-Apple-Silicon.zip) | Unzip and move Pit Wall into Applications |
-| macOS on Intel | [Intel ZIP](https://github.com/ChiragBangera/pit-wall/releases/latest/download/Pit-Wall-macOS-Intel.zip) | Unzip and move Pit Wall into Applications |
+| macOS 14+ on Apple Silicon | [Apple Silicon ZIP](https://github.com/ChiragBangera/pit-wall/releases/latest/download/Pit-Wall-macOS-Apple-Silicon.zip) | Unzip and move Pit Wall into Applications |
+| macOS 14+ on Intel | [Intel ZIP](https://github.com/ChiragBangera/pit-wall/releases/latest/download/Pit-Wall-macOS-Intel.zip) | Unzip and move Pit Wall into Applications |
 | Windows x64 | [Windows installer](https://github.com/ChiragBangera/pit-wall/releases/latest/download/Pit-Wall-Windows-x64.exe) | Run the installer for your user account |
 | Linux x64 | [AppImage](https://github.com/ChiragBangera/pit-wall/releases/latest/download/Pit-Wall-Linux-x64.AppImage) | Save in a writable folder and allow execution in file properties |
 
@@ -46,6 +46,7 @@ Drag over the traces to zoom. Double-click or press Escape to reset. Arrow keys 
 - While the local engine runs, it checks calendars at startup and every six hours. Published calendars appear in the year selector, including the next season. During the winter break the home page continues to open the last available session.
 - The queue normally starts 30 minutes after a scheduled finish. Historical telemetry can take several minutes per session. Newer sessions take priority. Choose **Load next** on an older weekend to move it up the queue.
 - If a feed is late, the engine retries after 30 minutes. The header shows progress and failures. Standings refresh after a race download and every three hours, subject to the results cache.
+- When a completed practice session contains only pit laps or untimed laps, its page explains the gap. Pit Wall checks the archive daily for corrected times.
 - OpenF1 supplies historical timing and telemetry. FastF1 supplies circuit details and a fallback when available. Jolpica supplies championship results. The app has no live connection to the cars. First use and new sessions require internet access.
 - Timing and telemetry have separate quality checks. A timing table can remain usable when the recorded speed or pedal values are frozen. Missing channels and coverage limits are shown in the interface.
 

@@ -126,6 +126,10 @@ def streams(key: int, name: str, numbers: list[int], origin: pd.Timestamp) -> di
                 "rpm": "RPM",
             }
         )
+        # Some feeds include a previous weekend's samples under the new session key.
+        # Keep pre-session running and allow for a long red flag or postponed start.
+        keep = frame.date.between(origin - timedelta(minutes=30), origin + timedelta(hours=12))
+        frame = frame.loc[keep].copy()
         frame["SessionTime"] = frame.date - origin
         if name == "car_data":
             frame = frame[frame.Brake.isin([0, 100]) & frame.Speed.notna()]
@@ -257,6 +261,19 @@ class PendingArchive(ValueError):
     """A delayed session may still be running past its scheduled finish."""
 
 
+class NoFlyingLaps(PendingArchive):
+    """A completed practice session only has installation or pit laps."""
+
+
+def _classification(position: int | float | str | None) -> tuple[int | float | None, str | None]:
+    # OpenF1 sometimes uses a status string such as "RT" in the position field.
+    if position is None or isinstance(position, (int, float)):
+        return position, None
+    if position.isdecimal():
+        return int(position), None
+    return None, position
+
+
 def load(year: int, event: dict, weekend_session: dict):
     key = int(weekend_session["key"])
     origin = pd.Timestamp(weekend_session["start"])
@@ -281,6 +298,17 @@ def load(year: int, event: dict, weekend_session: dict):
     laps = feed("laps")
     if not drivers or not laps or not messages:
         raise ValueError("Waiting for historical timing and race control")
+    marker = config.RAW_DIR / "openf1" / str(key) / "no-flying-laps.json"
+    if (
+        not recent
+        and weekend_session["code"].startswith("FP")
+        and any(m["message"] == "SESSION FINISHED" for m in messages)
+        and not any(r.get("lap_duration") and not r.get("is_pit_out_lap") for r in laps)
+    ):
+        # A later correction can still supply timing. Recheck once the 24h feed cache expires.
+        fileio.write_json(marker, {"retry_at": (now + timedelta(days=1)).isoformat()})
+        raise NoFlyingLaps("No completed flying lap in the published practice data")
+    marker.unlink(missing_ok=True)
     classification = {r["driver_number"]: r for r in feed("session_result")}
     if recent and not classification:
         raise PendingArchive("Waiting for published results")
@@ -288,6 +316,7 @@ def load(year: int, event: dict, weekend_session: dict):
     for d in drivers:
         n = d["driver_number"]
         result = classification.get(n, {})
+        position, status = _classification(result.get("position"))
         q = result.get("duration")
         splits = q if isinstance(q, list) else []
         people.append(
@@ -297,9 +326,9 @@ def load(year: int, event: dict, weekend_session: dict):
                 FullName=f"{d['first_name']} {d['last_name']}",
                 TeamName=d["team_name"],
                 TeamColor=d["team_colour"],
-                Position=result.get("position"),
+                Position=position,
                 Points=result.get("points"),
-                Status=next((k.upper() for k in ("dnf", "dns", "dsq") if result.get(k)), None),
+                Status=next((k.upper() for k in ("dnf", "dns", "dsq") if result.get(k)), status),
                 **{f"Q{i + 1}": v for i, v in enumerate(splits)},
             )
         )

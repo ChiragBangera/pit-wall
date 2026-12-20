@@ -217,3 +217,50 @@ def test_timing_only_session_is_not_queued_forever(root):
     for f in ("corners.parquet", "lapstats.parquet", "../circuit.json"):
         (folder / f).unlink()
     assert refresh.discover(NOW) == ([2027], [], (2027, 1, "FP1"))
+
+
+def test_retired_driver_does_not_break_position_sorting():
+    assert openf1._classification("RT") == (None, "RT")
+    assert openf1._classification("12") == (12, None)
+    assert openf1._classification(1) == (1, None)
+    assert openf1._classification(None) == (None, None)
+
+
+def test_practice_with_only_outlaps_is_rechecked_daily(root, monkeypatch):
+    now = datetime.now(UTC)
+    item = dict(session("FP1", now - timedelta(days=2)), key=1234)
+    write_calendar(root, now.year, [item])
+    monkeypatch.setattr(config, "RAW_DIR", root / "raw")
+    data = {
+        "race_control": [{"message": "SESSION FINISHED"}],
+        "drivers": [{"driver_number": 7}],
+        "laps": [{"is_pit_out_lap": True, "lap_duration": 1800}, {"lap_duration": None}],
+    }
+    monkeypatch.setattr(openf1, "_feed", lambda key, name, fresh: data[name])
+    with pytest.raises(openf1.NoFlyingLaps):
+        openf1.load(now.year, {}, item)
+    job = (now.year, 1, "FP1")
+    assert refresh.discover(now)[1:] == ([], None)
+    worker = refresh.Refresher()
+    worker.retry[job] = now + refresh.RETRY
+    assert worker.status()["failed"] == []
+    assert refresh.discover(now + timedelta(hours=25))[1] == [job]
+    assert "no_laps_retry_at" in refresh.schedule(now.year)[0]["sessions"][0]
+    prepared(root, now.year, "FP1")
+    assert "no_laps_retry_at" not in refresh.schedule(now.year)[0]["sessions"][0]
+    assert refresh.discover(now)[2] == job
+
+
+@pytest.mark.parametrize("name", ["car_data", "location"])
+def test_stream_drops_stale_samples_under_the_same_session_key(monkeypatch, name):
+    samples = pd.DataFrame(
+        {
+            "date": [NOW - timedelta(days=12), NOW, NOW + timedelta(seconds=4)],
+            "driver_number": [12, 12, 12],
+            "speed": [300, 20, 30],
+            "brake": [0, 0, 0],
+        }
+    )
+    monkeypatch.setattr(openf1, "_batch", lambda key, feed, numbers: samples)
+    streams = openf1.streams(123, name, [12], pd.Timestamp(NOW))
+    assert streams["12"].SessionTime.dt.total_seconds().tolist() == [0, 4]
