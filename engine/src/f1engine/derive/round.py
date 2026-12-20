@@ -143,7 +143,6 @@ def build_round(year: int, round_number: int) -> dict | None:
         "profile": profile,
         "built_from_laps": len(pooled),
     }
-    fileio.write_json(circuit_path(year, round_number), circuit)
 
     for code, (_, laps, samples) in loaded.items():
         window_tables, summaries = [], []
@@ -156,4 +155,5 @@ def build_round(year: int, round_number: int) -> dict | None:
         if window_tables:
             fileio.write_parquet(directory / "corners.parquet", pd.concat(window_tables, ignore_index=True))
             fileio.write_parquet(directory / "lapstats.parquet", pd.DataFrame(summaries))
+    fileio.write_json(circuit_path(year, round_number), circuit)
     return circuit

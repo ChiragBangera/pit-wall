@@ -17,7 +17,7 @@ import { carsQuery } from "@/lib/api";
 import { formatDelta } from "@/lib/format";
 import { useTheme } from "@/lib/theme";
 import type { CarTeam, SessionCode } from "@/lib/types";
-import { YEAR } from "@/lib/year";
+
 
 const STRAIGHT_COLUMNS: Column[] = [
   { key: "top", label: "Top speed", unit: "km/h", get: (t) => t.top_speed, better: "high", note: "Highest speed on the lap from car telemetry" },
@@ -42,13 +42,14 @@ function best(teams: CarTeam[], pick: (t: CarTeam) => number): { first: CarTeam;
 }
 
 export function CarsPage() {
+  const year = Number(useParams().year);
   const { round: roundParam, session: sessionParam } = useParams();
   const round = Number(roundParam);
   const code = sessionParam as SessionCode;
   const [params, setParams] = useSearchParams();
   const basisParam = params.get("basis") === "best" || params.get("basis") === "median" ? (params.get("basis") as "best" | "median") : null;
   const theme = useTheme();
-  const cars = useQuery(carsQuery(YEAR, round, code, basisParam));
+  const cars = useQuery(carsQuery(year, round, code, basisParam));
   const data = cars.data;
 
   const pal = usePalette(data != null);
@@ -59,9 +60,14 @@ export function CarsPage() {
 
   if (cars.isPending) return <Loading what="car comparison" />;
   if (cars.error || !data || !pal) {
-    return <QueryProblem error={cars.error} missing={{ title: "This session is not ready for car comparison", hint: `Run "npm run sync -- ${round} --sessions ${code}" in the project folder, then reload.` }} />;
+    return <QueryProblem error={cars.error} missing={{ title: "This session is not ready for car comparison", hint: "The archive updates automatically. Try a different session while this one loads." }} />;
   }
 
+  if (!data.teams.length) return <section data-section>
+    <h1 className="text-xl">Car comparison unavailable</h1>
+    <p className="mt-2 text-sm text-ink-2">{data.basis==="median"?"Too few clean laps for a pace comparison.":"No flying laps passed the telemetry checks. Session timing is available in Telemetry."}</p>
+    {data.basis==="median"&&<button className="ctrl mt-3" onClick={()=>setParams({basis:"best"})}>Use fastest laps</button>}
+  </section>;
   const basis = data.basis;
   const leaders = data.labels.map((label, k) => ({ label, found: best(data.teams, (t) => t.times[k] ?? 0) }));
   const reference = data.teams[0];
@@ -71,8 +77,8 @@ export function CarsPage() {
       <h1 className="text-[26px]">Cars</h1>
       <p className="mt-1 max-w-[72ch] text-[13px] text-ink-2">
         {basis === "best"
-          ? "Each team is its quicker driver's fastest verified lap. One driver's mistake is not the car."
-          : "Each team is its drivers' representative race laps (within 3% of their best clean lap), so this is race pace, not one lap."}
+          ? "Each team is represented by its quicker driver’s fastest verified lap."
+          : "Each team combines both drivers’ clean laps within 3% of their individual best clean lap."}
       </p>
       <CoverageNotice coverage={data.coverage} />
       <Segmented
@@ -172,7 +178,7 @@ export function CarsPage() {
           {accel && accel.option && data.teams.some((t) => Object.values(t.accel ?? {}).some((v) => v != null)) ? (
             <Chart option={accel.option} height={accel.height} label="Full-throttle acceleration by speed for every team" />
           ) : (
-            <p className="p-4 text-[13px] text-ink-2">Acceleration figures appear after this round is re-derived ("npm run derive").</p>
+            <p className="p-4 text-[13px] text-ink-2">No sustained full-throttle samples in these speed bands.</p>
           )}
         </div>
         <ChartTable
@@ -185,7 +191,7 @@ export function CarsPage() {
       <section id="time-spent" data-section className="mt-10" aria-label="How the lap is spent">
         <SectionHead
           title="How the lap is spent"
-          note="Share of lap time by driving state. Off-throttle is largely energy harvesting in 2026. Braking is the brake on/off signal and under-counts light trail-braking."
+          note="Share of lap time by driving state. Off-throttle includes coasting and possible energy recovery. Braking is the brake on/off signal and under-counts light trail-braking."
         />
         <ul className="space-y-2">
           {data.teams.map((t) => {
@@ -226,7 +232,7 @@ export function CarsPage() {
       <section id="method" data-section className="mt-10 mb-10 max-w-[75ch] text-[12px] text-ink-2" aria-label="Method">
         <h2 className="text-[18px] text-ink">How to read this</h2>
         <p className="mt-2">
-          Every lap is cut at the same distances, so a team's lap time splits exactly into straights and slow, medium and fast corners. Differences under {formatDelta(data.noise_floor_s ?? 0.03, 2).replace("+", "")} s per 100 m are inside the timing noise. 2026 cars deploy and harvest electrical energy differently from lap to lap, so a gap on the straights can be energy management rather than power or drag.
+          Every lap is cut at the same distances, so a team's lap time splits exactly into straights and slow, medium and fast corners. Differences under {formatDelta(data.noise_floor_s ?? 0.03, 2).replace("+", "")} s per 100 m are inside the timing noise. Cars can deploy and harvest electrical energy differently from lap to lap, so a gap on the straights can be energy management rather than power or drag.
         </p>
       </section>
     </div>

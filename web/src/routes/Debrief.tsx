@@ -5,26 +5,28 @@ import { QueryProblem } from "@/components/QueryProblem";
 import { SectionHead } from "@/components/SectionHead";
 import { Loading, Problem } from "@/components/Status";
 import { TeamDot } from "@/components/TeamDot";
-import { carsQuery, raceQuery, seasonQuery } from "@/lib/api";
+import { carsQuery, raceQuery, scheduleQuery, seasonQuery } from "@/lib/api";
 import { buildFacts } from "@/lib/debrief";
-import { YEAR } from "@/lib/year";
+
 
 export function DebriefPage() {
+  const year = Number(useParams().year);
   const round = Number(useParams().round);
-  const season = useQuery(seasonQuery(YEAR));
-  const race = useQuery({ ...raceQuery(YEAR, round, "R"), retry: false });
-  const cars = useQuery({ ...carsQuery(YEAR, round, "Q", null), retry: false });
+  const season = useQuery(seasonQuery(year));
+  const weekend = useQuery(scheduleQuery(year)).data?.events.find((e)=>e.round===round);
+  const race = useQuery({ ...raceQuery(year, round, "R"), enabled: !!weekend?.available.includes("R") });
+  const cars = useQuery({ ...carsQuery(year, round, "Q", null), enabled: !!weekend?.available.includes("Q") });
 
   if (season.isPending) return <Loading what="weekend" />;
   const info = season.data?.rounds.find((r) => r.round === round);
-  if (season.error) return <QueryProblem error={season.error} missing={{ title: "The season summary has not been built yet", hint: 'Run "npm run season" in the project folder, then reload.' }} />;
-  if (!info) return <Problem title="This weekend is not in the season summary yet">Run "npm run season" in the project folder, then reload.</Problem>;
-  if (!info.done) return <Problem title="This race has not been run yet">Pick an earlier round from the menu above.</Problem>;
+  if (season.error) return <QueryProblem error={season.error} missing={{ title: "The season summary has not been built yet", hint: 'Standings refresh automatically when results become available.' }} />;
+  if (!info) return <Problem title="This weekend is not in the season summary yet">Standings refresh automatically when results become available.</Problem>;
+  if (!info.done) return <Problem title="Race results are pending">Pick an earlier round from the menu above.</Problem>;
 
   const facts = buildFacts(info, race.data ?? null, cars.data ?? null);
   const results = info.race ?? [];
   const colorOf = (team: string) => season.data?.team_colors[team] ?? null;
-  const base = `/${YEAR}/${round}`;
+  const base = `/${year}/${round}`;
   const winner = results.find((r) => r.position === 1);
 
   return (
@@ -38,7 +40,7 @@ export function DebriefPage() {
           {race.isPending ? (
             <Loading what="race data" />
           ) : facts.length === 0 ? (
-            <p className="mt-2 text-[13px] text-ink-2">Sync this weekend's sessions for more detail.</p>
+            <p className="mt-2 text-[13px] text-ink-2">More detail appears as the weekend loads.</p>
           ) : (
             <ul className="mt-3 divide-y divide-rule">
               {facts.map((f) => (
@@ -55,9 +57,9 @@ export function DebriefPage() {
             <SectionHead title="Go deeper" />
           </div>
           <ul className="mt-3 space-y-1.5 text-[14px]">
-            <li><Link className="underline underline-offset-2" to={`${base}/Q/duel`}>Pole position against the runner-up, corner by corner</Link></li>
+            <li><Link className="underline underline-offset-2" to={`${base}/Q/duel`}>Fastest verified qualifying laps, corner by corner</Link></li>
             <li><Link className="underline underline-offset-2" to={`${base}/Q/cars`}>Which car is quickest where, in qualifying trim</Link></li>
-            <li><Link className="underline underline-offset-2" to={`${base}/R/race`}>The race: strategy, pace and tyre wear</Link></li>
+            <li><Link className="underline underline-offset-2" to={`${base}/R/race`}>Race strategy, pace and tyre wear</Link></li>
             <li><Link className="underline underline-offset-2" to={`${base}/Q/track`}>What this circuit asks of a car</Link></li>
           </ul>
         </section>

@@ -1,49 +1,24 @@
-# Architecture decisions
+# Architecture
 
-Status: accepted, rebuild of the original "Pole Position F1" project.
+Pit Wall runs on one machine. A FastAPI server reads the local archive and serves the React interface. A separate worker prepares historical sessions in the background. Neither opening a chart nor moving the cursor downloads a telemetry feed.
 
-## Context
+## Scheduling
 
-The first version was a Next-on-Vite app deployed as a Cloudflare Worker. An audit found structural problems rather than cosmetic ones:
+The scheduler in `refresh.py` discovers years from the archive and the UTC clock. It checks this year and next year, and retains the prior season through the winter handover. The home page selects the most recent prepared session by scheduled start time. An upcoming event can be selected before it has telemetry.
 
-- Every request re-downloaded and re-parsed 7 to 23 MB of timing streams; nothing was cached, so comparing two laps pulled about 46 MB.
-- Lap windows were reconstructed from when timing messages were *delivered* and patched with cross-correlation heuristics; nothing was checked against official times.
-- Several data paths returned nothing without any sign (OpenF1 calls with a `limit` parameter returned 404 and were swallowed; Jolpica's season endpoint has no results) and some analytics were wrong (mixed units in weights, misaligned chart series).
-- Eighteen of the thirty-three archive feeds were ignored. No chart answered "how did this driver gain time".
+Calendar refreshes normally run every six hours, standings every three hours and after each race ingestion. Jobs run one at a time in a subprocess with a 20 minute timeout. Failures have a 30 minute retry delay. The local Mac uses a file lock for manual and background jobs. Individual files are written beside their destination and atomically renamed. Readers cache tables by modification time. A complete telemetry session requires metadata, lap and sample tables, window summaries and a circuit. Races and sprints also require the race report. A timing-only archive is labelled separately.
 
-The user is one person who wants depth of analysis on their own machine, not a public service.
+The selected session stays fixed when new data arrives. The browser polls the queue and calendar, and refreshes weekend queries when the list of prepared sessions changes. The only write request from the interface asks the local worker to prioritise a session already eligible for ingestion.
 
-## Decisions
+## Data sources
 
-**1. Local only, single user.** No deployment target. This allows a disk cache and heavy precompute, which is what makes real analysis possible.
+1. OpenF1 meetings and sessions supply the historical IDs and calendar. Cancelled weekends and tests are excluded. The calendar guard keeps cached weekends from being assigned to a different circuit after an incomplete response.
+2. OpenF1 car and position samples download in driver batches. An adapter converts lap, stint, flag, weather, pit and result rows to the inputs used by the engine. FastF1 supplies circuit metadata and an alternative archive path. The source is recorded per session.
+3. Jolpica provides results and points. If the service is unavailable the engine keeps the cached results. Unpublished results remain pending.
+4. The engine projects positions onto one reference line, cuts laps at physical crossings and checks elapsed times against timing records. Car signals are screened independently. The additional screening applies to earlier archives on read.
+5. The engine builds shared circuit windows from representative laps. The API computes numbered-turn comparisons and rankings from the same aligned samples. The browser draws linked SVG traces and maps, with ECharts for the longer reports.
 
-**2. A Python engine on FastF1, TypeScript only for the interface.** FastF1 already handles session loading, schedule, laps, weather, race control and track status for 2026 (release 3.8.3), and has years of handling for the problems the first version tripped over. We read `car_data` and `pos_data` directly and do our own merge, because FastF1's own lap telemetry helpers integrate and resample in ways its documentation warns against. Feeds FastF1 does not expose (official pit stops, overtakes) are read from the same timing archive and stored unchanged. Results and standings come from Jolpica.
-
-**3. Precompute, then serve.** `sync` ingests and derives a session once; the API only slices stored files (Parquet tables plus JSON). No database: the data is write-once and read in whole pieces.
-
-**4. The API server never imports FastF1.** Ingest is a command-line job, one session at a time, because FastF1's cache is a single-writer store and parsing blocks the interpreter. The server reads files and caches them by modification time, so a fresh `sync` is picked up without a restart.
-
-**5. Verified alignment.** One reference line per circuit, projection of positions onto it, laps cut at the physical line, then each lap pinned to official sector and lap times. Every lap carries a quality verdict, and unverified laps stay out of comparisons. See [metrics.md](metrics.md).
-
-**6. The same cuts for every lap.** The circuit is divided into corner windows and straights found from the median of many verified laps. Identical boundaries make times comparable between drivers and let them add up exactly.
-
-**7. Say what the data cannot show.** Sampling is coarse, brake is on/off, and 2026 has no DRS/ERS channel. Tie bands are measured, narratives are withheld when laps are not like for like, inferred quantities are labelled, and the assumed fuel effect is stated and varied.
-
-**8. Web app: a Vite single-page app.** React 19, TypeScript in strict mode, React Router (the URL is the state, so back and forward work), TanStack Query (cache, de-duplication, cancellation), ECharts for charts, hand-written SVG for circuit maps, Tailwind 4 with design tokens. Each view is loaded on demand so the charting library only loads on chart pages. The original Next-on-Vite layer (`vinext`) is dropped.
-
-## Data flow
-
-```text
-sources                  ingest                 derive                       serve            web
--------                  ------                 ------                       -----            ---
-timing archive feeds ─►  data/raw-feeds    ─┐
-FastF1 session load  ─►  data/fastf1-cache ─┼─► align ─► data/derived/YEAR/Rnn/SESSION/
-Jolpica results      ─►  data/raw-feeds    ─┘    │        meta.json  laps.parquet  samples.parquet
-                                                 │        corners.parquet  lapstats.parquet  race.json
-                                                 └─► data/derived/YEAR/Rnn/circuit.json   (windows, profile)
-                                                     data/derived/YEAR/season.json
-                                                                            FastAPI /api/*  ─►  React views
-```
+See [metrics.md](metrics.md) for the definitions and uncertainty limits.
 
 ## Artifacts
 
@@ -59,11 +34,14 @@ Jolpica results      ─►  data/raw-feeds    ─┘    │        meta.json  l
 | `…/SESSION/lapstats.parquet` | Per lap time-spent shares, gear use, acceleration by speed |
 | `…/SESSION/race.json` | Laps, stints, pit stops, neutralisations, overtakes, tyre wear, race pace |
 
-The pipeline version is recorded; bumping it means `sync` or `derive` again. Raw feeds are immutable so re-deriving never re-downloads them.
+The pipeline version is recorded in the metadata. Rebuilding corner windows with `derive` uses existing samples. A full resync can contact the source again.
 
 ## API
 
 ```text
+GET /api/archive                                  years, latest, pending, active and failed jobs
+POST /api/archive/{year}/{round}/{session}         prioritise a completed session
+GET /api/turns/{year}/{round}/{session}?basis=best|pace
 GET /api/schedule/{year}                          calendar and which sessions are prepared
 GET /api/sessions/{year}/{round}/{session}        drivers, circuit, weather, quality
 GET /api/sessions/{year}/{round}/{session}/laps   lap table (columnar)
@@ -78,12 +56,5 @@ GET /api/health
 
 The server binds to 127.0.0.1 only, and answers only requests whose Host header is `localhost` or `127.0.0.1`
 (a web page that re-points its own hostname at this machine gets a 400). Lap references are validated with a
-strict pattern; files are only ever served from the build folder. Comparing laps from sessions that were aligned
+strict pattern. Static files come from the build folder. Comparing laps from sessions that were aligned
 to different reference lines is refused with a 409 that names the session to sync again.
-
-## Consequences
-
-- Accurate, fast, explainable comparisons, at the price of a one-off `sync` per session (tens of seconds and about 75 MB of cache each).
-- A Python and a Node toolchain. `npm run setup`, `dev`, `test` hide this.
-- Everything is tied to what the public feed carries. When it changes (as it did for 2026), the derivation needs to follow; raw feeds are kept so nothing has to be downloaded again.
-- Single user and no authentication by design. Do not expose the port to a network.

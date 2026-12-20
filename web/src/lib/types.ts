@@ -9,7 +9,7 @@ export interface ScheduleEvent {
   country: string;
   date: string;
   format: string;
-  sessions: { code: SessionCode; name: string; start: string }[];
+  sessions: { code: SessionCode; name: string; start: string; available_at: string }[];
   available: SessionCode[];
 }
 
@@ -84,6 +84,7 @@ export interface LapRow {
   tyre_life: number | null;
   lap_time: number | null;
   quality: string;
+  timing_valid: boolean;
   comparable: boolean;
   clean: boolean;
   pit_in: boolean;
@@ -113,7 +114,10 @@ export interface DuelLap {
   quality: string;
   retime_residual_s: number | null;
   comparable: boolean;
-  weather: { air: number; track: number; rain: boolean } | null;
+  source: string;
+  sectors: (number | null)[];
+  accel: (number | null)[];
+  weather: { air: number | null; track: number | null; rain: boolean } | null;
   speed: (number | null)[];
   throttle: (number | null)[];
   brake: number[];
@@ -124,7 +128,39 @@ export interface DuelLap {
   y: (number | null)[];
 }
 
+export type Job = [number,number,string];
+export interface Archive {
+  years: number[];
+  latest: [number,number,SessionCode] | null;
+  pending: number;
+  active: Job | null;
+  failed: Job[];
+  enabled: boolean;
+}
+
+export interface TurnMetrics {
+  time:number;
+  entry:number;
+  exit:number;
+  minimum:number;
+  exit_speed:number;
+  brake:number|null;
+  full:number|null;
+  throttle:number|null;
+  accel:number|null;
+}
+
+export interface Turn {
+  name:string;
+  s:number;
+  start:number;
+  end:number;
+  values:TurnMetrics[];
+}
+
 export interface DuelResponse {
+  turns: Turn[];
+  sector_lines: [number,number] | null;
   year: number;
   round: number;
   length: number;

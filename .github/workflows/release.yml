@@ -1,0 +1,105 @@
+name: Pit Wall desktop
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release
+  cancel-in-progress: false
+
+env:
+  RELEASE_VERSION: 0.2.${{ github.run_number }}
+  CARGO_TERM_COLOR: never
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.repository == 'ChiragBangera/pit-wall'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, windows-2025, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - name: Install Linux desktop libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev libfuse2 patchelf
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: npm ci
+      - run: npm ci --prefix web
+      - run: uv sync --project engine --frozen --group package
+      - name: Check analysis and web interface
+        if: runner.os == 'Linux'
+        run: |
+          uv run --project engine --frozen --group package pytest
+          uv run --project engine --frozen --group package ruff check engine desktop
+          npm --prefix web run lint
+          npm --prefix web test
+      - run: npm run build
+      - run: npm run desktop:engine
+      - run: npm run desktop:smoke
+      - run: cargo test --locked --release --manifest-path src-tauri/Cargo.toml
+      - name: Bundle and sign the update
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          NO_STRIP: "true"
+        run: node desktop/bundle.mjs
+      - name: Test the signed Mac engine inside the final app
+        if: runner.os == 'macOS'
+        env:
+          PIT_WALL_ENGINE: ${{ github.workspace }}/src-tauri/target/release/bundle/macos/Pit Wall.app/Contents/MacOS/pit-wall-engine
+        run: npm run desktop:smoke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.os }}
+          path: desktop/dist/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: desktop/dist
+      - run: python3 desktop/manifest.py
+      - name: Publish all installers and the update feed together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$RELEASE_VERSION"
+          if gh release view "$tag" --json isDraft --jq .isDraft | grep -qx false; then
+            echo "Version already released"
+            exit 0
+          fi
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Pit Wall $RELEASE_VERSION" --notes-file desktop/release.md
+          fi
+          gh release upload "$tag" desktop/dist/* --clobber
+          gh release edit "$tag" --draft=false --latest

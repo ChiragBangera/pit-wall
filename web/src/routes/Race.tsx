@@ -19,7 +19,7 @@ import { compoundOf, finishingOrder, groupLaps, isRepresentative } from "@/lib/r
 import { useTheme } from "@/lib/theme";
 import type { Degradation, PitStop, RaceResponse, SessionCode } from "@/lib/types";
 import { useElementWidth } from "@/lib/use-element-width";
-import { YEAR } from "@/lib/year";
+
 
 function TyreChip({ compound }: { compound: string | null }) {
   const c = compoundOf(compound);
@@ -143,12 +143,13 @@ function PitTable({ pits }: { pits: PitStop[] }) {
 }
 
 export function RacePage() {
+  const year = Number(useParams().year);
   const { round: roundParam, session: sessionParam } = useParams();
   const round = Number(roundParam);
   const code = sessionParam as SessionCode;
   const [params, setParams] = useSearchParams();
   const theme = useTheme();
-  const race = useQuery(raceQuery(YEAR, round, code));
+  const race = useQuery(raceQuery(year, round, code));
   const [showAll, setShowAll] = useState(false);
   const [lapBox, lapWidth] = useElementWidth<HTMLDivElement>();
   const [stripBox, stripWidth] = useElementWidth<HTMLDivElement>();
@@ -179,7 +180,7 @@ export function RacePage() {
 
   if (race.isPending) return <Loading what="race data" />;
   if (race.error || !data || !groups || !pal) {
-    return <QueryProblem error={race.error} missing={{ title: "Race data is not ready for this session", hint: `Run "npm run sync -- ${round} --sessions ${code}" in the project folder, then reload.` }} />;
+    return <QueryProblem error={race.error} missing={{ title: "Race data is not ready for this session", hint: "The archive updates automatically. Try a different session while this one loads." }} />;
   }
 
   const retirement = new Map<string, number>();
@@ -300,13 +301,13 @@ export function RacePage() {
       <section id="pit-stops" data-section className="mt-10" aria-label="Pit stops">
         <SectionHead
           title="Pit stops"
-          note={`Pit-lane time is from timing for every stop. Stationary time is only published for some stops (${data.official_stops_published} in this race).`}
+          note={`Pit-lane time includes transit. Stationary times are available for ${data.pit_stops.filter(p => p.stationary != null).length} stops.`}
         />
         <PitTable pits={data.pit_stops} />
       </section>
 
       <section id="overtakes" data-section className="mt-10 mb-10" aria-label="Overtakes">
-        <SectionHead title="Overtakes" note="On-track passes counted in the official timing feed." />
+        <SectionHead title="Overtakes" note={overtakers.length ? "On-track passes counted in the timing feed." : "No overtake counts are available for this session."} />
         <ul className="max-w-md space-y-1.5">
           {overtakers.map(([driver, count]) => (
             <li key={driver} className="grid grid-cols-[40px_1fr_28px] items-center gap-2 text-[13px]">

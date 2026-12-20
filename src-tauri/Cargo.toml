@@ -1,0 +1,26 @@
+[package]
+name = "pit-wall"
+version = "0.2.0"
+authors = ["Chirag Bangera"]
+edition = "2021"
+license = "MIT"
+description = "Local Formula 1 telemetry workbench"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-updater = "2"
+tauri-plugin-single-instance = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["time"] }
+reqwest = { version = "0.13", default-features = false }
+tauri-plugin-dialog = "2"
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
+# Keep host proc-macro symbols intact when the macOS linker builds its loadable library.
+[profile.release.package.tauri-macros]
+strip = "none"
+debug = 1

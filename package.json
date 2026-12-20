@@ -15,9 +15,14 @@
     "lint": "uv run --project engine ruff check engine && npm --prefix web run lint",
     "typecheck": "npm --prefix web run typecheck",
     "derive": "uv run --project engine f1engine derive",
-    "season": "uv run --project engine f1engine season"
+    "season": "uv run --project engine f1engine season",
+    "desktop:engine": "uv run --project engine --frozen --group package python desktop/build_engine.py",
+    "desktop:smoke": "uv run --project engine --frozen --group package python desktop/smoke.py",
+    "desktop:build": "npm run build && npm run desktop:engine && node desktop/bundle.mjs",
+    "tauri": "tauri"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "concurrently": "^9.2.1"
   }
 }

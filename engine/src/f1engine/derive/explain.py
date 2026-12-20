@@ -30,11 +30,15 @@ class Context:
 def lap_context(a: dict, b: dict) -> Context:
     """Are two laps comparable enough for the narrative? `a`/`b` are lap-table records."""
     reasons: list[str] = []
-    if a.get("compound") != b.get("compound"):
+    if not a.get("compound") or not b.get("compound"):
+        reasons.append("tyre compound unavailable")
+    elif a.get("compound") != b.get("compound"):
         reasons.append(f"different tyres ({_tyre(a)} and {_tyre(b)})")
     else:
         age_a, age_b = a.get("tyre_life"), b.get("tyre_life")
-        if age_a is not None and age_b is not None and abs(age_a - age_b) > MAX_TYRE_AGE_GAP:
+        if age_a is None or age_b is None:
+            reasons.append("tyre age unavailable")
+        elif abs(age_a - age_b) > MAX_TYRE_AGE_GAP:
             reasons.append(f"tyre age differs by {abs(age_a - age_b):.0f} laps")
     if a.get("track_status") != b.get("track_status"):
         reasons.append("track conditions (flags) differed")
@@ -71,7 +75,10 @@ def corner_facts(gainer: pd.Series, loser: pd.Series) -> list[tuple[str, str]]:
     if bp:
         speeds = [v for v in (_num(gainer, "v_brake_on"), _num(loser, "v_brake_on")) if v is not None]
         tie = BRAKE_POINT_TIE_FAST_M if max(speeds, default=0.0) > 200 else BRAKE_POINT_TIE_SLOW_M
-        gap = bp[1] - bp[0]  # positive: the gainer brakes later (closer to the apex)
+        apex = _pair(gainer, loser, "apex_s")
+        gap = (
+            bp[1] - bp[0] + (apex[0] - apex[1] if apex else 0)
+        )  # positive: the gainer brakes later (closer to the apex)
         if abs(gap) >= tie:
             facts.append(("brake_point", f"brakes {abs(gap):.0f} m {'later' if gap > 0 else 'earlier'}"))
     vm = _pair(gainer, loser, "v_min")
@@ -80,6 +87,9 @@ def corner_facts(gainer: pd.Series, loser: pd.Series) -> list[tuple[str, str]]:
             ("v_min", f"{abs(vm[0] - vm[1]):.0f} km/h {'more' if vm[0] > vm[1] else 'less'} minimum speed")
         )
     fm = _pair(gainer, loser, "full_m")
+    apex = _pair(gainer, loser, "apex_s")
+    if fm and apex:
+        fm = (fm[0] + apex[0], fm[1] + apex[1])
     if fm and abs(fm[0] - fm[1]) >= THROTTLE_TIE_M:
         facts.append(
             (

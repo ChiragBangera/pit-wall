@@ -2,16 +2,22 @@
 @import "@fontsource-variable/archivo/wdth.css";
 @import "@fontsource-variable/archivo/standard.css";
 
-/* Design tokens. Chrome is monochrome; chroma belongs to data. See docs/design.md. */
+@import "@fontsource-variable/jetbrains-mono";
+@import "./workbench.css";
 :root {
-  --paper: #e9edf1;
-  --sheet: #f7f9fa;
+  --mono: "JetBrains Mono Variable", monospace;
+  --link:#1858b4;
+  --lap-a:#00796f;
+  --lap-b:#bf4c13;
+  --track:#909dad;
+  --paper: #edf1f6;
+  --sheet: #ffffff;
   --ink: #16212c;
   --ink-2: #44525f;
   --ink-3: #5a6876;
   --rule: #d0d8df;
   --rule-strong: #b4bfc9;
-  --on-ink: #f7f9fa;
+  --on-ink: #ffffff;
 
   --good: #1f7a46;
   --warn: #8a5200;
@@ -29,13 +35,13 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --paper: #0f161d;
-    --sheet: #16202a;
-    --ink: #e7edf3;
-    --ink-2: #a6b2bf;
-    --ink-3: #8694a3;
-    --rule: #26323e;
-    --rule-strong: #3a4957;
+    --link:#80afff; --lap-a:#41dfcd; --lap-b:#ff995c; --track:#647184; --paper:#0c1017;
+    --sheet: #141a23;
+    --ink: #edf2fa;
+    --ink-2: #b2bfd1;
+    --ink-3: #919fb2;
+    --rule: #28303c;
+    --rule-strong: #3a4556;
     --on-ink: #0f161d;
     --good: #5fc58a;
     --warn: #e0a24a;
@@ -51,13 +57,13 @@
 }
 
 :root[data-theme="dark"] {
-  --paper: #0f161d;
-  --sheet: #16202a;
-  --ink: #e7edf3;
-  --ink-2: #a6b2bf;
-  --ink-3: #8694a3;
-  --rule: #26323e;
-  --rule-strong: #3a4957;
+  --link:#80afff; --lap-a:#41dfcd; --lap-b:#ff995c; --track:#647184; --paper:#0c1017;
+  --sheet: #141a23;
+  --ink: #edf2fa;
+  --ink-2: #b2bfd1;
+  --ink-3: #919fb2;
+  --rule: #28303c;
+  --rule-strong: #3a4556;
   --on-ink: #0f161d;
   --good: #5fc58a;
   --warn: #e0a24a;

@@ -11,7 +11,7 @@ export function LapContext({ laps, analysis }: { laps: DuelLap[]; analysis: Duel
             {fair ? <path d="M2.5 7.5 6 11 11.5 3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /> : <path d="M7 2.5v6M7 11v.3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />}
           </svg>
         </span>
-        {fair ? "Like for like: same tyre compound and similar tyre age, same track conditions." : `Not like for like: ${reasons.join("; ")}. Written explanations are off.`}
+        {fair ? "Same session, compound and flags. Tyre ages within six laps." : `Conditions differ · ${reasons.join(" · ")}.`}
       </p>
       <dl className="grid grid-cols-[auto_1fr_1fr] gap-x-4 gap-y-1">
         <dt />
@@ -28,11 +28,11 @@ export function LapContext({ laps, analysis }: { laps: DuelLap[]; analysis: Duel
         ))}
         <dt className="text-ink-2">Track</dt>
         {laps.slice(0, 2).map((l) => (
-          <dd key={l.ref}>{l.weather ? `${l.weather.track.toFixed(0)}°C, air ${l.weather.air.toFixed(0)}°C${l.weather.rain ? ", rain" : ""}` : "no weather"}</dd>
+          <dd key={l.ref}>{l.weather ? `${l.weather.track?.toFixed(0)??"—"}°C, air ${l.weather.air?.toFixed(0)??"—"}°C${l.weather.rain ? ", rain" : ""}` : "no weather"}</dd>
         ))}
       </dl>
       <p className="text-ink-2">
-        2026 cars deploy and harvest electrical energy differently from lap to lap, and that shows up on straights and corner exits. A gap there can be energy management rather than the car or the driver.
+        Cars can deploy and harvest electrical energy differently from lap to lap, and that shows up on straights and corner exits. A gap there can be energy management rather than the car or the driver.
       </p>
     </div>
   );

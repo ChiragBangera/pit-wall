@@ -1,5 +1,19 @@
+import { engineRequest } from "./desktop";
 import { queryOptions } from "@tanstack/react-query";
-import type { CarsResponse, DuelResponse, LapRow, LapsResponse, RaceResponse, ScheduleEvent, SessionCode, SeasonResponse, SessionMeta, TrackResponse } from "./types";
+import type {
+  Archive,
+  TurnMetrics,
+  CarsResponse,
+  DuelResponse,
+  LapRow,
+  LapsResponse,
+  RaceResponse,
+  ScheduleEvent,
+  SessionCode,
+  SeasonResponse,
+  SessionMeta,
+  TrackResponse,
+} from "./types";
 
 export class ApiError extends Error {
   constructor(
@@ -11,7 +25,7 @@ export class ApiError extends Error {
 }
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(path, { signal });
+  const response = await engineRequest(path, { signal });
   if (!response.ok) {
     let detail = response.statusText;
     try {
@@ -25,11 +39,18 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
+export const archiveQuery = queryOptions({
+  queryKey: ["archive"],
+  queryFn: ({ signal }) => getJson<Archive>("/api/archive", signal),
+  refetchInterval: 5000,
+});
+
 export const scheduleQuery = (year: number) =>
   queryOptions({
     queryKey: ["schedule", year],
     queryFn: ({ signal }) => getJson<{ year: number; events: ScheduleEvent[] }>(`/api/schedule/${year}`, signal),
-    staleTime: 60_000,
+    staleTime: 5000,
+    refetchInterval: 15000,
   });
 
 export const sessionMetaQuery = (year: number, round: number, code: SessionCode) =>
@@ -42,14 +63,16 @@ export const sessionMetaQuery = (year: number, round: number, code: SessionCode)
 export const sessionLapsQuery = (year: number, round: number, code: SessionCode) =>
   queryOptions({
     queryKey: ["laps", year, round, code],
-    queryFn: async ({ signal }) => rowsFromColumns(await getJson<LapsResponse>(`/api/sessions/${year}/${round}/${code}/laps`, signal)),
+    queryFn: async ({ signal }) =>
+      rowsFromColumns(await getJson<LapsResponse>(`/api/sessions/${year}/${round}/${code}/laps`, signal)),
     staleTime: Infinity,
   });
 
 export const duelQuery = (year: number, round: number, laps: string[]) =>
   queryOptions({
     queryKey: ["duel", year, round, laps],
-    queryFn: ({ signal }) => getJson<DuelResponse>(`/api/duel/${year}/${round}?laps=${encodeURIComponent(laps.join(","))}`, signal),
+    queryFn: ({ signal }) =>
+      getJson<DuelResponse>(`/api/duel/${year}/${round}?laps=${encodeURIComponent(laps.join(","))}`, signal),
     staleTime: Infinity,
     enabled: laps.length >= 2,
   });
@@ -68,6 +91,7 @@ export function rowsFromColumns(response: LapsResponse): LapRow[] {
       tyre_life: pick("tyre_life") as number | null,
       lap_time: pick("lap_time") as number | null,
       quality: pick("quality") as string,
+      timing_valid: Boolean(pick("timing_valid") ?? pick("comparable")),
       comparable: Boolean(pick("comparable")),
       clean: Boolean(pick("clean")),
       pit_in: Boolean(pick("pit_in")),
@@ -96,7 +120,8 @@ export const raceQuery = (year: number, round: number, code: SessionCode) =>
 export const trackQuery = (year: number, round: number, session: SessionCode | null) =>
   queryOptions({
     queryKey: ["track", year, round, session],
-    queryFn: ({ signal }) => getJson<TrackResponse>(`/api/track/${year}/${round}${session ? `?session=${session}` : ""}`, signal),
+    queryFn: ({ signal }) =>
+      getJson<TrackResponse>(`/api/track/${year}/${round}${session ? `?session=${session}` : ""}`, signal),
     staleTime: Infinity,
   });
 
@@ -104,5 +129,24 @@ export const seasonQuery = (year: number) =>
   queryOptions({
     queryKey: ["season", year],
     queryFn: ({ signal }) => getJson<SeasonResponse>(`/api/season/${year}`, signal),
-    staleTime: 60_000,
+    staleTime: 5000,
+    refetchInterval: 15000,
+  });
+
+type RankedTurn = {
+  name: string;
+  s: number;
+  start: number;
+  end: number;
+  drivers: (TurnMetrics & { driver: string; team: string; lap: number; count: number })[];
+};
+export const fieldQuery = (year: number, round: number, code: SessionCode, basis: "best" | "pace") =>
+  queryOptions({
+    queryKey: ["field", year, round, code, basis],
+    queryFn: ({ signal }) =>
+      getJson<{ turns: RankedTurn[]; noise: number }>(
+        `/api/turns/${year}/${round}/${code}?basis=${basis}`,
+        signal,
+      ),
+    staleTime: Infinity,
   });

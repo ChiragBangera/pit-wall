@@ -30,19 +30,46 @@ def cmd_verify(args: argparse.Namespace) -> int:
     loaded = time.time() - t0
     circuit, ref = reference.get_reference(session, rebuild=args.rebuild_reference)
     t1 = time.time()
-    aligned = laps_mod.align_session(session, ref, circuit, keep_samples=False)
+    aligned = laps_mod.align_session(session, ref, circuit)
     report = laps_mod.quality_report(aligned)
     report["seconds"] = {"load": round(loaded, 1), "align": round(time.time() - t1, 1)}
     print(json.dumps(report, indent=2, default=float))
     return 0
 
 
-def write_schedule(year: int) -> None:
+def write_schedule(year: int) -> bool:
     """Persist the season calendar so the API can list events without FastF1."""
     from f1engine.derive import artifacts
+    from f1engine.ingest import openf1
     from f1engine.ingest.loader import schedule
 
-    events = []
+    path = config.DERIVED_DIR / str(year) / "schedule.json"
+    try:
+        events = openf1.calendar(year)
+    except Exception as exc:
+        logging.warning("OpenF1 calendar unavailable for %s (%s)", year, exc)
+        events = []
+    old = json.loads(path.read_text()) if path.exists() else []
+    if events:
+        # A temporary upstream omission must not relabel an already downloaded weekend.
+        prepared = artifacts.available_sessions(year)
+        for previous in old:
+            number = previous["round"]
+            if number not in prepared:
+                continue
+            new = next((e for e in events if e["round"] == number), None)
+            if (
+                not new
+                or (previous.get("circuit_key") and new["circuit_key"] != previous["circuit_key"])
+                or new["country"] != previous["country"]
+                or not set(prepared[number]).issubset({s["code"] for s in new["sessions"]})
+            ):
+                logging.warning("Keeping %s calendar. R%s conflicts with cached sessions", year, number)
+                return False
+        fileio.write_json(path, events)
+        return True
+    if old:
+        return False
     for _, e in schedule(year).iterrows():
         if int(e["RoundNumber"]) == 0:
             continue  # pre-season testing is handled separately
@@ -63,7 +90,9 @@ def write_schedule(year: int) -> None:
                 "sessions": sessions,
             }
         )
-    fileio.write_json(config.DERIVED_DIR / str(year) / "schedule.json", events)
+    if events:
+        fileio.write_json(path, events)
+    return bool(events)
 
 
 def cmd_sync(args: argparse.Namespace) -> int:
@@ -72,7 +101,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
     from f1engine.ingest.loader import load_session
 
     _quiet_fastf1()
-    write_schedule(args.year)
+    if not getattr(args, "scheduled", False):
+        write_schedule(args.year)
     codes = args.sessions.split(",") if args.sessions else list(config.SESSION_CODES)
     failed: list[str] = []
     for code in codes:
@@ -113,6 +143,8 @@ def cmd_sync(args: argparse.Namespace) -> int:
 
     from f1engine.derive import round as round_mod
 
+    if failed and len(failed) == len(codes) and not artifacts.available_sessions(args.year).get(args.round):
+        return 1
     try:
         circuit = round_mod.build_round(args.year, args.round)
     except Exception as exc:
@@ -214,7 +246,10 @@ def main(argv: list[str] | None = None) -> int:
     serve.set_defaults(func=cmd_serve)
 
     args = parser.parse_args(argv)
-    return args.func(args)
+    if args.command == "serve":
+        return args.func(args)
+    with fileio.writer_lock(config.DATA_DIR):
+        return args.func(args)
 
 
 if __name__ == "__main__":

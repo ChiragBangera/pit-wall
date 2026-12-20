@@ -123,3 +123,42 @@ def test_acceleration_falls_away_at_high_speed(profiles):
     high = [b["a300"] for b in bands if b["a300"] is not None]
     assert mid and np.median(mid) > 3.0
     assert high and np.median(high) < np.median(mid)
+
+
+def test_numbered_turns_include_flat_bends_and_share_exact_entry_and_exit(profiles, data):
+    from f1engine.derive import turns
+
+    info, _, laps = data
+    circuit = {**info, "corners": [{"number": n, "s": s} for n, s in info["corners"]]}
+    pair = list(profiles.values())[:2]
+    measured = turns.compare(circuit, pair)
+    assert len(measured) == 20
+    assert all(a["end"] <= b["start"] for a, b in zip(measured, measured[1:], strict=False))
+    for t in measured:
+        for p, row in zip(pair, t["values"], strict=True):
+            assert abs(row["time"] - row["entry"] - row["exit"]) < 1e-9
+            assert abs(row["time"] - np.diff(np.interp([t["start"], t["end"]], p.s, p.t))[0]) < 1e-9
+            assert -1e-8 <= row["throttle"] <= 100 + 1e-8
+            if t["end"] - t["s"] < 100:
+                assert row["accel"] is None
+    indexed = data[1].set_index(["driver", "lap"]).sort_index()
+    ranked = turns.leaderboard(circuit, laps, indexed, "best")
+    assert all(len(t["drivers"]) == 12 for t in ranked)
+    assert all(t["drivers"][0]["time"] <= t["drivers"][-1]["time"] for t in ranked)
+    assert not any(t["drivers"] for t in turns.leaderboard(circuit, laps, indexed, "pace"))
+
+
+def test_acceleration_distance_average_and_shared_brake_reference(profiles):
+    from dataclasses import replace
+
+    from f1engine.derive import turns
+
+    p = next(iter(profiles.values()))
+    speed = np.sqrt(30**2 + 2 * 3 * p.s) * 3.6
+    p = replace(p, speed=speed, brake=(p.s >= 120) & (p.s < 190), throttle=np.where(p.s < 220, 0, 100))
+    a = turns.acceleration(p)
+    assert np.isnan(a[0]) and np.isnan(a[-1])
+    assert np.allclose(a[np.isfinite(a)], 3)
+    m = turns.measure(p, {"start": 100, "s": 200, "end": 340})
+    assert m["brake"] == 80 and m["full"] == 20 and np.isclose(m["accel"], 3)
+    assert turns.measure(p, {"start": 150, "s": 200, "end": 340})["brake"] is None

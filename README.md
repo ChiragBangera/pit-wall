@@ -1,123 +1,75 @@
 # Pit Wall
 
-A personal Formula 1 workbench that runs on your own machine. It downloads the public timing and
-telemetry for every session, checks it against the official lap and sector times, and lets you
-see which car is quick where, how two drivers differ corner by corner, how a race unfolded and
-what a circuit demands.
+A local Formula 1 telemetry workbench for comparing drivers, cars and circuits. It opens the most recent prepared session and keeps older weekends available offline.
 
-It is built for one person who wants to understand the cars, teams, drivers and tracks, not to
-publish anything. Every number on screen has a written definition, and anything the data cannot
-support is labelled rather than filled in (see [docs/metrics.md](docs/metrics.md)).
+## Desktop app
 
-## The views
+[Download the latest release](https://github.com/ChiragBangera/pit-wall/releases/latest). No Python, Node, Git or terminal is needed to run the installed app.
 
-| View | The question it answers |
+| Platform | Download | First launch |
+|---|---|---|
+| macOS on Apple Silicon | [Apple Silicon ZIP](https://github.com/ChiragBangera/pit-wall/releases/latest/download/Pit-Wall-macOS-Apple-Silicon.zip) | Unzip and move Pit Wall into Applications |
+| macOS on Intel | [Intel ZIP](https://github.com/ChiragBangera/pit-wall/releases/latest/download/Pit-Wall-macOS-Intel.zip) | Unzip and move Pit Wall into Applications |
+| Windows x64 | [Windows installer](https://github.com/ChiragBangera/pit-wall/releases/latest/download/Pit-Wall-Windows-x64.exe) | Run the installer for your user account |
+| Linux x64 | [AppImage](https://github.com/ChiragBangera/pit-wall/releases/latest/download/Pit-Wall-Linux-x64.AppImage) | Save in a writable folder and allow execution in file properties |
+
+Updates are signed with the project's updater key. The installers do not carry an Apple Developer ID or a Windows publisher certificate. Your OS may warn or block first launch. Check that you obtained the installer from this repository.
+
+Pit Wall checks GitHub at launch and every six hours. It downloads a newer release in the background and installs the verified update on quit. **Restart to update** applies it sooner. The archive menu also offers **Check for updates**. If you are offline, cached sessions still work. The app keeps your data outside its installation directory.
+
+## Run the browser version from source
+
+Double-click **Pit Wall.command**. The launcher opens [Pit Wall](http://127.0.0.1:8742) in your browser and reuses the running server if one is already open. Leave its Terminal window open while you work. Control C stops the server. Downloads resume on the next launch.
+
+For a fresh checkout, install [Node.js](https://nodejs.org/) 22 or newer and [uv](https://docs.astral.sh/uv/). The launcher checks for missing dependencies and builds the interface when needed. The equivalent terminal commands are
+
+```sh
+npm run setup
+npm run build
+npm start
+```
+
+## Start with a question
+
+| Question | Where to look |
 |---|---|
-| **Debrief** (home) | What stood out last weekend? A handful of computed facts, each linking to the chart behind it, plus the classification. |
-| **Race story** | How did the race play out? Pace ranking, tyre strategy, lap chart, gap to the leader, lap times by tyre, tyre wear with its uncertainty, pit stops, overtakes. |
-| **Cars** | Why is a car quick or slow? Each team's gap to the fastest car split into straights, slow, medium and fast corners; straight-line speed; corner speed; full-throttle acceleration by speed; grip against drag; time spent on throttle, off it and braking. |
-| **Compare laps** | Where does one lap beat another, and how? Speed, time gap, throttle, brake and gear on one distance axis, a track map coloured by who was quicker, and a corner table with brake point, minimum speed and throttle pick-up. Laps can come from different sessions. |
-| **Track** | What does this circuit ask of a car? An anatomy map coloured by speed, gear, braking or throttle, typical numbers for every corner, and the stretches that separate the teams. |
-| **Season** | Who is getting quicker? Standings, points through the season, qualifying gap and race-pace trend by team, teammate head to head. |
+| Who is quickest through a specific turn? | **Circuit** → **Drivers by turn**. Choose a marker, then fastest verified laps or clean-lap medians. Sort by turn time, brake distance, minimum speed, throttle, acceleration or exit speed. Select a driver to open the comparison. |
+| Where did the lap time change? | **Telemetry** opens two drivers’ fastest verified laps. Choose either driver, session or lap independently. Select a turn on the map or in the table. Read the entry and exit gains next to the pedal traces. |
+| Did the improvement carry across both cars? | **Development** compares both teammates with the field best in each session. Match compound and green flags, open a pair from its gap, then follow **Season trend** for the longer view. |
+| Does a car gain in fast bends or on straights? | **Cars** splits the gap by section type and compares acceleration at similar speeds. **Circuit** maps typical speed, gear, braking and throttle. |
+| Was race pace repeatable? | **Race** covers pace, stints, traffic, pit stops and tyre wear. **Debrief** links results to supporting charts. **Season** tracks points, qualifying and race pace. |
 
-Press **Command K** anywhere to jump to a view, race or session.
+Drag over the traces to zoom. Double-click or press Escape to reset. Arrow keys move the distance cursor by 5 m, Shift by 50 m. The channel chooser adds gear and RPM. CSV export always includes the full lap. Command K opens search.
 
-## Quick start
+## Automatic archive
 
-Requirements: [Node.js](https://nodejs.org/) 22 or newer and [uv](https://docs.astral.sh/uv/)
-(it installs the pinned Python 3.12 for you).
+- While the local engine runs, it checks calendars at startup and every six hours. Published calendars appear in the year selector, including the next season. During the winter break the home page continues to open the last available session.
+- The queue normally starts 30 minutes after a scheduled finish. Historical telemetry can take several minutes per session. Newer sessions take priority. Choose **Load next** on an older weekend to move it up the queue.
+- If a feed is late, the engine retries after 30 minutes. The header shows progress and failures. Standings refresh after a race download and every three hours, subject to the results cache.
+- OpenF1 supplies historical timing and telemetry. FastF1 supplies circuit details and a fallback when available. Jolpica supplies championship results. The app has no live connection to the cars. First use and new sessions require internet access.
+- Timing and telemetry have separate quality checks. A timing table can remain usable when the recorded speed or pedal values are frozen. Missing channels and coverage limits are shown in the interface.
 
-```bash
-npm run setup                 # install web and engine dependencies, once
-npm run sync -- 15            # download and analyse round 15 (every session held that weekend)
-npm run season                # build the season summary (standings, qualifying gaps, pace)
-npm run dev                   # open http://localhost:5273
-```
+The distinction between the drivers and the machinery needs interpretation. Similar gains by both teammates can suggest a change worth investigating. Fuel, wind, traffic, tyre age, energy use and setup can all change the result. Public data alone cannot establish which component caused a gain.
 
-`sync` needs the network the first time a session is prepared: about 75 MB and 15 to 40 seconds
-per session. After that everything is read from disk. To prepare the whole season, run `sync` for
-each round (`for r in $(seq 1 15); do npm run sync -- $r; done`); a full 2026 season is about
-5 GB of cache and 250 MB of derived data.
+## Desktop development and releases
 
-For everyday use without the dev servers: `npm run build` once, then `npm start` and open
-http://localhost:8742.
+With Rust stable, Node, uv and the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/) installed, run `npm run setup` then `npm run desktop:build` on the target machine. Find the native package in `src-tauri/target/release/bundle`. The sidecar test is `npm run desktop:smoke`.
 
-## Commands
+A push to `main` runs the [release workflow](.github/workflows/release.yml). It assigns a new patch version from the run number, builds the native Python engine and Tauri shell on each runner, tests them and signs the update packages. The publish job checks the full set, uploads to a draft release and publishes the installers and `latest.json` together. Keep the signing secret in Actions and retain a secure backup of the original private key. Only the public verification key belongs in source control. Avoid changing the base version to a lower number.
 
-```text
-npm run setup            Install dependencies (Node and Python)
-npm run dev              Engine API on :8742 and web app on :5273, both reloading on change
-npm run build            Type-check and build the web app
-npm start                Serve the built app and the API on http://127.0.0.1:8742
-npm run sync -- ROUND    Download and analyse a round   (--sessions Q,R to pick sessions, --year to change season)
-npm run derive           Rebuild corner windows and metrics from sessions already prepared (no download)
-npm run season           Rebuild the season summary from Jolpica and prepared sessions
-npm run verify -- ROUND SESSION   Print the data-quality report for one session
-npm test                 Engine tests (pytest) and web tests (vitest)
-npm run lint             ruff and eslint
-npm run typecheck        TypeScript
-```
+## Development
 
-Environment variables (all optional): `F1_DATA_DIR` (default `./data`), `F1_PORT` (default 8742),
-`F1_ARCHIVE_BASE_URL`.
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Local API on 8742 and Vite on 5273 with reload |
+| `npm test` | Offline engine and web tests |
+| `npm run lint` | Ruff and ESLint |
+| `npm run build` | Type-check and bundle the interface |
+| `npm run verify -- 15 Q --year 2026` | Run the telemetry checks on a particular session |
+| `npm run sync -- 15 --sessions Q,R --year 2026` | Manually refresh particular sessions if needed |
+| `npm run derive -- 15 --year 2026` | Rebuild shared windows from local samples |
+| `npm run season -- --year 2026` | Rebuild the championship summary |
 
-`sync` and `derive` exit with an error when a session or round fails, so they can be scripted.
-Jolpica answers are kept for a day and then asked for again (results are revised after a race); a copy
-fetched three weeks after a race is final. If Jolpica cannot be reached, what was fetched before is used.
+Set `F1_AUTO_SYNC=0` to work entirely from disk. `F1_DATA_DIR` changes the cache location, `F1_PORT` changes the local API port and `PORT` changes the development web port. The default data folder is ignored by Git. Keep the service on localhost.
 
-## How it works
-
-```text
-F1 live-timing archive ──┐
-FastF1 (laps, weather)   ├─► ingest ─► align to the track ─► derive ─► data/derived ─► API ─► web
-Jolpica (results)        ┘   (cached)   (verified)           (per session, per round)
-```
-
-1. **Ingest.** FastF1 loads each session; feeds it does not expose (official pit stops, overtakes)
-   are read straight from the timing archive and kept on disk unchanged.
-2. **Align.** Car telemetry and GPS position arrive on slightly different clocks with timestamp
-   jitter of about a tenth of a second. Positions are projected onto one reference line per circuit,
-   laps are cut at the physical start/finish line, and each lap is pinned to its official sector and
-   lap times. Every lap gets a quality verdict; laps that cannot be verified stay out of comparisons.
-3. **Derive.** The circuit is cut into the same stretches (straights and corner windows) for every lap, so
-   stretch times add up exactly to lap time. Metrics, comparisons and team aggregates are computed once and stored.
-4. **Serve.** A small read-only API slices the stored artifacts. The web app never touches the upstream feeds.
-
-Why local: real telemetry analysis needs tens of megabytes per session and a few seconds of
-compute, which fits a disk cache on your machine and not a request-per-click web service.
-
-## Reading the numbers honestly
-
-- Car telemetry is sampled about 3.7 times a second (roughly 22 m between samples at 300 km/h), speed is
-  whole km/h and the brake is on or off. So brake points are good to about 15 m on a single lap, braking
-  deceleration is an average over the zone, and time differences under about 0.03 s per 100 m are shown as ties.
-- In 2026 the public feed carries no DRS, ERS or active-aero channel. "Off throttle" is mostly energy
-  harvesting, and gaps on straights can be energy management rather than power or drag.
-- Some sessions have incomplete position data. Those laps are flagged and left out of comparisons, never filled in.
-- Race tyre wear needs an assumed fuel effect (0.045 s per lap, shown and varied by half in both directions).
-
-## Project layout
-
-```text
-engine/   Python: ingest, alignment, derivations, API (FastF1, pandas, FastAPI). Tests in engine/tests.
-web/      Vite, React, TypeScript, ECharts. Tests beside the code (*.test.ts).
-data/     Everything downloaded or derived (git-ignored): raw-feeds/, fastf1-cache/, derived/
-docs/     architecture.md (decisions), metrics.md (definitions and validation), design.md
-```
-
-The cache under `data/fastf1-cache` can be deleted once sessions are derived; the derived data does
-not depend on it, but re-deriving a session from scratch would download it again.
-
-## Troubleshooting
-
-- *"This session has not been prepared yet"* – run `npm run sync -- ROUND`.
-- *A session shows few laps or "unverified"* – the archive had gaps (for example Monaco 2026 has partial position data). The quality badge on each lap says how well it matched official times.
-- *Port in use* – set `F1_PORT` (engine) and `PORT` (web dev server).
-- *Sync failed midway* – it is safe to run again. Files are written whole and renamed into place, so an interrupted run never leaves a half-written one; finished sessions are overwritten, not duplicated.
-- *"Sessions Q and R were aligned to different reference lines"* – the circuit line was rebuilt between two syncs of the same weekend. Run `npm run sync -- ROUND` for the session it names.
-
-## Disclaimer
-
-Pit Wall is an independent hobby project. It is not affiliated with Formula 1, the FIA, any team or any
-data provider. Formula 1, team, driver and circuit names belong to their owners. Data comes from the
-public live-timing archive, FastF1 and Jolpica and is used for personal analysis.
+See [metrics and validation](docs/metrics.md), [architecture](docs/architecture.md) and [interface conventions](docs/design.md). Pit Wall is an independent personal project. Formula 1, team and driver names belong to their respective owners.

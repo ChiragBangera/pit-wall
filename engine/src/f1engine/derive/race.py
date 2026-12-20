@@ -283,9 +283,20 @@ def build_race(session, meta: dict) -> dict:
         for t, lap in zip(frame["time_end"], frame["lap"], strict=True)
     ]
     rainy = any(w.get("rain") for w in meta.get("weather", []))
-    stationary = _official_stops(session)
     stints = _stints(frame)
-    totals, events = _overtakes(session, leader)
+    if hasattr(session, "open_pits"):
+        stationary = {
+            (str(n), lap): {"stationary": p.get("stop_duration"), "pit_lane": p.get("lane_duration")}
+            for (n, lap), p in session.open_pits.items()
+        }
+        totals, events = {}, []
+    else:
+        stationary = _official_stops(session)
+        totals, events = _overtakes(session, leader)
+    stops = _pit_stops(frame, stationary)
+    if hasattr(session, "open_pits"):
+        for stop in stops:
+            stop["pit_lane_time"] = stop["official_pit_lane"]
     weather = meta.get("weather", [])
 
     def temp_at(t: float | None) -> float | None:
@@ -314,11 +325,11 @@ def build_race(session, meta: dict) -> dict:
         "fuel_effect_s_per_lap": FUEL_EFFECT_S_PER_LAP,
         "laps": lap_columns,
         "stints": stints,
-        "pit_stops": _pit_stops(frame, stationary),
+        "pit_stops": stops,
         "neutralisations": _neutralisations(session, leader),
         "overtakes": totals,
         "overtake_events": events,
         "degradation": _degradation(frame, stints, rainy),
         "pace": _pace(frame, rainy),
-        "official_stops_published": len(stationary),
+        "official_stops_published": sum(stop["stationary"] is not None for stop in stops),
     }

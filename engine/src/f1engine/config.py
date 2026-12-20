@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -12,7 +13,7 @@ RAW_DIR = DATA_DIR / "raw-feeds"
 FASTF1_CACHE_DIR = DATA_DIR / "fastf1-cache"
 DERIVED_DIR = DATA_DIR / "derived"
 
-DEFAULT_YEAR = 2026
+DEFAULT_YEAR = datetime.now(UTC).year
 ENGINE_PORT = int(os.environ.get("F1_PORT", "8742"))
 ARCHIVE_BASE_URL = os.environ.get("F1_ARCHIVE_BASE_URL", "https://livetiming.formula1.com/static")
 

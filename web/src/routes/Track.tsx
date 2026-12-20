@@ -1,7 +1,8 @@
+import { TurnRanking } from "@/components/TurnRanking";
 import { useQuery } from "@tanstack/react-query";
 import { ScrollX } from "@/components/ScrollX";
 import { useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router";
+import { useParams } from "react-router";
 import { AnatomyMap, type Layer } from "@/components/AnatomyMap";
 import { CoverageNotice } from "@/components/CoverageNotice";
 import { PageNav } from "@/components/PageNav";
@@ -14,7 +15,7 @@ import { formatLapTime } from "@/lib/format";
 import { sequential } from "@/lib/ramp";
 import { useTheme } from "@/lib/theme";
 import type { SessionCode } from "@/lib/types";
-import { YEAR } from "@/lib/year";
+
 
 const LAYERS: { key: Layer; label: string; unit: string; note: string }[] = [
   { key: "speed", label: "Speed", unit: "km/h", note: "Median speed of the verified laps at each point." },
@@ -36,12 +37,12 @@ function Fact({ label, value, note }: { label: string; value: string; note?: str
 }
 
 export function TrackPage() {
+  const year = Number(useParams().year);
   const { round: roundParam, session: sessionParam } = useParams();
   const round = Number(roundParam);
-  const [params, setParams] = useSearchParams();
-  const requested = (params.get("basis") as SessionCode | null) ?? (sessionParam as SessionCode);
+  const requested = (sessionParam as SessionCode);
   const theme = useTheme();
-  const track = useQuery(trackQuery(YEAR, round, requested));
+  const track = useQuery(trackQuery(year, round, requested));
   const [layer, setLayer] = useState<Layer>("speed");
   const [active, setActive] = useState<number | null>(null);
   const data = track.data;
@@ -59,7 +60,7 @@ export function TrackPage() {
   }, [values, layer]);
 
   if (track.isPending) return <Loading what="circuit" />;
-  if (track.error || !data) return <QueryProblem error={track.error} missing={{ title: "This circuit has not been prepared yet", hint: `Run "npm run sync -- ${round}" in the project folder, then reload.` }} />;
+  if (track.error || !data) return <QueryProblem error={track.error} missing={{ title: "This circuit has not been prepared yet", hint: "The archive updates automatically. Try a different session while this one loads." }} />;
 
   const f = data.facts;
   const activeRow = data.table.find((r) => r.window === active) ?? null;
@@ -72,25 +73,15 @@ export function TrackPage() {
     <div className="mx-auto max-w-[1300px]">
       <h1 className="text-[26px]">{`${data.event.location} circuit`}</h1>
       <p className="mt-1 max-w-[75ch] text-[13px] text-ink-2">
-        {`${data.event.name}. Everything here comes from the verified laps of ${data.session === "Q" ? "qualifying" : `session ${data.session}`}; the circuit is cut into the same stretches for every lap.`}
+        {`${data.event.name}. The map combines verified laps across the weekend. Driver and team comparisons use the selected session.`}
       </p>
       <CoverageNotice coverage={data.coverage} />
-      {data.sessions.length > 1 ? (
-        <Segmented
-          label="Session used"
-          className="mt-3"
-          options={data.sessions.map((s) => ({ value: s, label: s }))}
-          value={data.session}
-          onChange={(s) => setParams({ basis: s })}
-        />
-      ) : null}
-
-      <PageNav items={[{ id: "map", label: "Map" }, { id: "asks", label: "What it asks of a car" }, { id: "table", label: "Stretch by stretch" }]} />
+      <PageNav items={[{ id: "map", label: "Map" }, { id: "asks", label: "What it asks of a car" }, { id:"ranking", label:"Drivers by turn" }, { id: "table", label: "Stretch by stretch" }]} />
       <dl className="mt-6 grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-3 lg:grid-cols-6">
         <Fact label="Lap length (racing line)" value={`${(f.length_m / 1000).toFixed(2)} km`} />
-        <Fact label="Corners that need braking" value={`${f.corners}`} note="Flat-out kinks are not counted" />
-        <Fact label="Full throttle" value={`${num((f.full_throttle_share ?? 0) * 100)}%`} note="of lap time" />
-        <Fact label="Braking" value={`${num((f.braking_share ?? 0) * 100)}%`} note="of lap time" />
+        <Fact label="Slowdown zones" value={`${f.corners}`} note="Linked turns can share a zone" />
+        <Fact label="Full throttle" value={f.full_throttle_share==null?"—":`${num(f.full_throttle_share * 100)}%`} note="of lap time" />
+        <Fact label="Braking" value={f.braking_share==null?"—":`${num(f.braking_share * 100)}%`} note="of lap time" />
         <Fact label="Top speed" value={`${num(f.top_speed)} km/h`} />
         <Fact label="Gear changes" value={`${num(f.gear_changes)}`} note="per lap" />
       </dl>
@@ -134,12 +125,12 @@ export function TrackPage() {
             {f.longest_straight ? <li>{`The longest straight is ${f.longest_straight.name}, ${num(f.longest_straight.length)} m.`}</li> : null}
             {f.slowest_corner ? <li>{`Slowest corner: ${f.slowest_corner.name}, about ${num(f.slowest_corner.speed)} km/h at the apex.`}</li> : null}
             {f.fastest_corner ? <li>{`Fastest braking corner: ${f.fastest_corner.name}, about ${num(f.fastest_corner.speed)} km/h.`}</li> : null}
-            {f.best_lap ? <li>{`Fastest verified lap in this session: ${formatLapTime(f.best_lap)}, an average of ${num(f.average_speed)} km/h.`}</li> : null}
+            {f.best_lap ? <li>{`Fastest verified lap in this session: ${formatLapTime(f.best_lap)}, an average of ${num(f.length_m*3.6/f.best_lap)} km/h.`}</li> : null}
           </ul>
           <div className="mt-8">
             <SectionHead
               title="Where the cars differ most"
-              note={`Spread between the 10th and 90th percentile of ${data.teams_compared} teams' quickest laps through each stretch.`}
+              note={`Spread between the 10th and 90th percentile of ${data.teams_compared} teams through each stretch. Races use clean-lap pace and other sessions use fastest laps.`}
             />
           </div>
           <ul className="space-y-2.5">
@@ -159,6 +150,7 @@ export function TrackPage() {
         </section>
       </div>
 
+      <TurnRanking year={year} round={round} code={data.session}/>
       <section id="table" data-section className="mt-10" aria-label="Corner by corner">
         <SectionHead
           title="Stretch by stretch"

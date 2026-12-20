@@ -1,7 +1,6 @@
-# Metrics: definitions, resolution, trust
+# Measurement definitions and limits
 
-Every figure in the app is defined here. Each entry says how it is computed, how precise it can be
-given the data, and how far to trust it. The limits come from the feed, not from the code:
+The estimates below describe the public timing samples used for validation. Resolution varies with speed and feed quality.
 
 - Car telemetry arrives about every 0.27 s (3.7 Hz). At 300 km/h that is roughly 22 m between samples.
 - Speed is a whole number of km/h. Throttle is 0 to 100 %. **Brake is on or off**, with no pressure.
@@ -23,7 +22,9 @@ given the data, and how far to trust it. The limits come from the feed, not from
 **Lap quality.** The largest amount, in seconds, that a sector had to be corrected to match the official time.
 `good` ≤ 0.15 s, `ok` ≤ 0.30 s, `poor` above that (kept, but excluded from comparisons), `unverified` when official times are missing.
 A lap is *comparable* when it is a verified flying lap (accurate, not an in/out lap, not deleted, quality good or ok, no position hole over 2 s).
-It is *clean* when it is also green flag throughout; only clean laps feed pace statistics.
+A *clean* lap is green throughout. Car pace and turn medians require both clean and comparable laps.
+
+The timing screen is separate from a second check of the car channels. The engine excludes a trace when the integrated speed disagrees with position distance by more than 8%, speed and RPM stop updating together for more than 2 s, or throttle is missing for more than 2 s. These conservative screening thresholds are engineering choices. A good clock alone cannot verify the signals. If fewer than two traces survive, the interface lists the best eligible times without a trace comparison.
 
 ## Time and position
 
@@ -37,7 +38,21 @@ It is *clean* when it is also green flag throughout; only clean laps feed pace s
 | Category threshold | The tie band times the square root of the number of windows in a stretch type (noise adds up across separate windows) | | Used in headlines and bars |
 | Repeat-lap variation | Spread of a stretch time between consecutive laps of one driver on one tyre. Includes real driving differences, so it is an upper bound on noise. About 0.08 s at the 90th percentile in the race. | | Context only |
 
-## Corner windows
+## Numbered turns and the field ranking
+
+**Telemetry** and **Drivers by turn** measure the same distance interval for everyone, including flat bends. Each zone starts up to 180 m before the published marker and ends up to 150 m after it. Adjacent zones stop at the midpoint between markers. Start and finish also bound the intervals. These local zones can leave gaps on straights. If markers are missing, the engine labels the detected bends separately.
+
+- **Turn time** is the difference of anchored elapsed times at the boundaries. Entry ends at the marker, exit starts there. This marker need not be the driver's slowest point. The first lap leads when the second lap’s elapsed time minus the first lap’s elapsed time is positive.
+- **Brake before turn** measures the first brake-off to brake-on transition inside the approach, in metres before the marker. A smaller distance is later. Already braking at the boundary does not establish an onset.
+- **Mean throttle** integrates throttle percentage over time and divides by time in the zone. **Full after** measures distance to the first sample with at least 98% throttle and brake off after the marker. Zero means the driver already met that threshold at the marker.
+- **Exit acceleration** uses `(v_end² − v_start²) / (2 × 100 m)` with speed in m/s, over the first 100 m after the marker. Shorter exits remain blank. The trace centres this 100 m interval at the cursor and includes deceleration. Throttle percentage measures pedal demand. It cannot be converted directly into a percentage of available acceleration.
+- **Ranking** uses each driver’s quickest comparable lap, or the median for each metric over clean comparable laps within 3% of that driver’s best clean comparable lap. Medians need at least five valid values. Links open the actual lap closest to median turn time. Single-lap pedal differences under 15 m and minimum speed differences under 3 km/h are treated cautiously. The displayed time tie band has a 0.030 s minimum.
+
+## Development
+
+Each session’s benchmark is the fastest comparable lap matching the selected compound and flag filters. Driver gap in percent is `100 × (driver best / field best − 1)`. Team gap is the arithmetic mean of both driver gaps. The teammate split is the slower best time minus the quicker one in seconds. A changing mean is reported in percentage points. The team statistic requires two drivers.
+
+## Whole-lap corner windows
 
 The circuit is cut at distances found from the median of many verified laps: each corner window runs from where most laps start braking
 to where most reach full throttle; everything else is a straight. The same boundaries apply to every lap, so window times add up to the lap time exactly (tested).
@@ -50,7 +65,7 @@ Corner classes (slow, medium, fast) are terciles of the circuit's own median ape
 | Braking time / length | Time and distance with the brake on | ±0.25 s | Good, but the brake signal misses light trail braking, so braking shares are biased low |
 | Average braking deceleration | (speed at brake-on − speed at release) ÷ braking time, only if braking lasted ≥ 0.6 s | roughly ±1.5 m/s² | **Zone average only. Peak deceleration is never reported; the data cannot show it.** |
 | Throttle on / full throttle | Distance from the slowest point to first 10 % / 98 % throttle (negative: already on it before the apex) | about ±20 m | Medians; a 15 m difference counts as a tie |
-| Lift | Time with throttle closed and no brake. In 2026 this is largely energy harvesting, so it is called "off throttle". | ±0.25 s | Good |
+| Lift | Time with throttle closed and no brake. Energy harvesting cannot be identified from this signal alone. | ±0.25 s | Good |
 | Straight speed loss before braking | Peak speed on the straight minus speed when braking starts | ±3 km/h | A signature of running out of electrical deployment or lifting |
 | Time spent (full / part / off throttle / braking) | Share of lap time (and distance) in each state | ±1 to 2 % | Good |
 | Gear at apex, gear changes | From the gear channel | exact | High |
@@ -78,15 +93,15 @@ enough full-throttle running show no data. A test recovers a known constant acce
 | Metric | Definition | Notes |
 |---|---|---|
 | Gap to leader | Session time a car completed lap n minus the time the first car did | Shared lap axis for every driver |
-| Stints | FastF1 stint numbering; tyre age at start from tyre life | Tyre life can include laps from earlier sessions |
-| Pit-lane time | Next lap's pit-out time minus this lap's pit-in time, from timing, for every stop | Agrees with the official feed to 0.06 s on average (max 0.17 s) on the 18 stops the feed published |
+| Stints | Source stint number and tyre age at start | Tyre life can include laps from earlier sessions |
+| Pit-lane time | OpenF1 lane duration when provided, or the difference between FastF1 pit-entry and pit-exit timestamps | Agrees with the official feed to 0.06 s on average (max 0.17 s) on the 18 stops the feed published |
 | Stationary time | Official feed | Published for only some stops; otherwise blank |
 | Neutralisations | Track-status changes (SC, VSC, red) mapped to laps by the leader's lap times | |
-| Overtakes | Counts in the official overtake feed | Official on-track passes; not the same as net position change |
+| Overtakes | Counts in the official overtake feed | Unavailable for OpenF1 sessions. The app does not infer passes from position changes. |
 | Tyre wear (s per lap) | Theil–Sen slope of lap time against tyre age on clean green laps (≥ 8 laps spanning ≥ 6), with a 90 % interval, **plus an assumed fuel effect of 0.045 s per lap** | Fuel burn and tyre age rise together, so they cannot be separated from lap times alone. The raw slope is shown too; the assumption is varied by ±50 % in the data. Stints shorter than 12 clean laps, or with a wide interval, are flagged low confidence. Wet races are withheld. |
 | Race pace | Median clean lap, every lap moved to the fuel load of half race distance using the same assumption | One reference lap for everybody, so it does not matter how many laps it took a driver to get a clean one (a per-driver reference shifted drivers by up to 0.2 s). Only the gaps between drivers mean anything, not the absolute time. |
 
-## Validation against official data (2026 Azerbaijan Grand Prix)
+## Original alignment validation against official data (2026 Azerbaijan Grand Prix)
 
 | Check | Result |
 |---|---|

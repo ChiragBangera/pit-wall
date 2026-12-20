@@ -22,7 +22,17 @@ interface Props {
 }
 
 /** Jump anywhere from the keyboard: a view for this session, another event or session, or the theme. */
-export function CommandPalette({ open, onClose, events, year, round, session, lens, lenses, onToggleTheme }: Props) {
+export function CommandPalette({
+  open,
+  onClose,
+  events,
+  year,
+  round,
+  session,
+  lens,
+  lenses,
+  onToggleTheme,
+}: Props) {
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -37,12 +47,16 @@ export function CommandPalette({ open, onClose, events, year, round, session, le
       run: () => navigate(`/${year}/${round}/${session}/${l.to}`),
     }));
     for (const e of [...events].reverse()) {
-      for (const s of e.sessions.filter((x) => e.available.includes(x.code))) {
+      for (const s of e.sessions) {
+        const target =
+          ["debrief", "season"].includes(lens) || (lens === "race" && !["R", "S"].includes(s.code))
+            ? "duel"
+            : lens;
         out.push({
           id: `go-${e.round}-${s.code}`,
           label: `${e.name}, ${s.name}`,
-          hint: `Round ${e.round}, opens ${lenses.find((l) => l.to === lens)?.label ?? "Duel"}`,
-          run: () => navigate(`/${year}/${e.round}/${s.code}/${lens}`),
+          hint: `Round ${e.round} · ${e.available.includes(s.code) ? (lenses.find((l) => l.to === target)?.label ?? "Telemetry") : e.date}`,
+          run: () => navigate(`/${year}/${e.round}/${s.code}/${target}`),
         });
       }
     }
@@ -53,7 +67,9 @@ export function CommandPalette({ open, onClose, events, year, round, session, le
   const shown = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length === 0) return commands.slice(0, 40);
-    return commands.filter((c) => words.every((w) => `${c.label} ${c.hint}`.toLowerCase().includes(w))).slice(0, 40);
+    return commands
+      .filter((c) => words.every((w) => `${c.label} ${c.hint}`.toLowerCase().includes(w)))
+      .slice(0, 40);
   }, [commands, query]);
 
   useEffect(() => {
@@ -74,7 +90,10 @@ export function CommandPalette({ open, onClose, events, year, round, session, le
   const current = Math.min(active, Math.max(shown.length - 1, 0));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[14vh]" onMouseDown={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[14vh]"
+      onMouseDown={onClose}
+    >
       <div
         role="dialog"
         aria-modal="true"

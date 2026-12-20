@@ -48,7 +48,7 @@ def fetch_feed(api_path: str, feed: str) -> str | None:
         return path.read_text(encoding="utf-8")
     url = f"{config.ARCHIVE_BASE_URL.rstrip('/')}/{api_path.split('/static/', 1)[-1].strip('/')}/{feed}"
     response = _get(url)
-    if response.status_code in (403, 404):
+    if response.status_code in (401, 403, 404):
         return None
     response.raise_for_status()
     text = response.content.decode("utf-8-sig")

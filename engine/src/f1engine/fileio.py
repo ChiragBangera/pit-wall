@@ -9,12 +9,37 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import time
 from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+
+
+@contextmanager
+def writer_lock(directory: Path):
+    """Serialize background and manual ingestion, including shared .part files."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / ".writer.lock").open("a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except PermissionError:
+                    time.sleep(0.5)
+        else:
+            import fcntl
+
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
 
 
 def json_safe(value: Any) -> Any:

@@ -7,7 +7,7 @@ interface TimeSpentProps {
 const PARTS: { key: string; label: string; note?: string }[] = [
   { key: "pct_full", label: "Full throttle" },
   { key: "pct_part", label: "Part throttle" },
-  { key: "pct_lift", label: "Off throttle", note: "No throttle and no brake. In 2026 this is largely energy harvesting." },
+  { key: "pct_lift", label: "Off throttle", note: "No throttle and no brake." },
   { key: "pct_brake", label: "Braking", note: "Brake on/off signal only; light trail-braking is missed, so this is a slight under-count." },
 ];
 

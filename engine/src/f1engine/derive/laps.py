@@ -21,6 +21,7 @@ from . import geometry as geo
 GOOD_RESIDUAL_S = 0.15
 OK_RESIDUAL_S = 0.30
 SECTOR_SUM_TOLERANCE_S = 0.02
+MAX_PATH_ERROR = 0.08  # gross disagreement between integrated speed and position travel
 
 
 @dataclass
@@ -124,6 +125,35 @@ def _retime_anchors(
             abs(w.error_s),
         )
     return np.array([w.t_start, w.t_end]), np.array([0.0, w.duration]), "none", float("nan")
+
+
+def screen_signals(laps: pd.DataFrame, samples: pd.DataFrame) -> pd.DataFrame:
+    """Keep timed laps even if the car feed is missing or frozen while positions still update."""
+    result = laps.copy()
+    result["timing_valid"] = result["comparable"]
+    # Independent cross-check of the distance from the speed feed against position data.
+    ok = result["path_error"].le(MAX_PATH_ERROR)
+    if samples.empty:
+        result["comparable"] = False
+        return result
+    keys = ["driver", "lap"]
+    # Each stored lap is a contiguous block in sample time order.
+    first = samples.driver.ne(samples.driver.shift()) | samples.lap.ne(samples.lap.shift())
+    moving = samples.speed.ne(samples.speed.shift()) | samples.rpm.ne(samples.rpm.shift())
+    # Include the gap to the next valid reading and either lap boundary.
+    stamps = samples.t_lap
+    start = stamps.where(first, 0)
+    index = pd.MultiIndex.from_frame(result[keys])
+    for mask in [moving, samples.throttle.between(0, 100)]:
+        observed = stamps.where(mask, start.where(first))
+        since = stamps - observed.ffill().shift()
+        gap = since.where(~first, start)
+        last = observed.ffill().groupby([samples.driver, samples.lap]).last()
+        longest = gap.groupby([samples.driver, samples.lap]).max()
+        ok &= longest.reindex(index).to_numpy() <= align.MAX_LAP_GAP_S
+        ok &= result["tel_duration"] - last.reindex(index).to_numpy() <= align.MAX_LAP_GAP_S
+    result["comparable"] &= ok
+    return result
 
 
 def align_session(
@@ -250,6 +280,8 @@ def align_session(
 
     lap_table = pd.DataFrame(lap_rows)
     samples = pd.concat(sample_frames, ignore_index=True) if sample_frames else pd.DataFrame()
+    if keep_samples and not lap_table.empty:
+        lap_table = screen_signals(lap_table, samples)
     return AlignedSession(
         circuit=circuit,
         reference=reference,

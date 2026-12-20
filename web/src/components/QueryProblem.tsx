@@ -1,3 +1,4 @@
+import { desktop } from "@/lib/desktop";
 import { ApiError } from "@/lib/api";
 import { Problem } from "./Status";
 
@@ -12,11 +13,15 @@ interface Props {
  * create it, a refused comparison says why, and a dead engine says how to start it.
  */
 export function QueryProblem({ error, missing }: Props) {
-  if (error instanceof ApiError && error.status === 404) return <Problem title={missing.title}>{missing.hint}</Problem>;
-  if (error instanceof ApiError && error.status === 422) return <Problem title="That request was not valid">{error.message}</Problem>;
+  if (error instanceof ApiError && error.status === 404)
+    return <Problem title={missing.title}>{missing.hint}</Problem>;
+  if (error instanceof ApiError && error.status === 422)
+    return <Problem title="That request was not valid">{error.message}</Problem>;
   return (
     <Problem title="Can't reach the engine">
-      The analysis engine is not answering. Start everything with "npm run dev" (or "npm start" for the built app) in the project folder, then reload.
+      {desktop
+        ? "Quit and reopen Pit Wall to restart the local engine."
+        : "Open Pit Wall.command in the project folder to start the local engine, then reload this page."}
     </Problem>
   );
 }

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ScrollX } from "@/components/ScrollX";
-import { useMemo } from "react";
-import { useSearchParams } from "react-router";
+import { useEffect, useMemo } from "react";
+import { useParams, useSearchParams } from "react-router";
 import { Chart } from "@/charts/Chart";
 import { usePalette } from "@/charts/usePalette";
 import { buildFormOption, buildPointsOption, type FormMetric } from "@/charts/season-options";
@@ -18,13 +18,17 @@ import { onGround } from "@/lib/colors";
 import { formatDelta } from "@/lib/format";
 import { driverSummaries, headToHeads, teamSummaries } from "@/lib/season";
 import { useTheme } from "@/lib/theme";
-import { YEAR } from "@/lib/year";
+
 
 export function SeasonPage() {
+  const year = Number(useParams().year);
   const theme = useTheme();
   const [params, setParams] = useSearchParams();
-  const season = useQuery(seasonQuery(YEAR));
+  const season = useQuery(seasonQuery(year));
   const data = season.data;
+  useEffect(() => {
+    if (data && location.hash === "#form") document.getElementById("form")?.scrollIntoView();
+  }, [data]);
   const drivers = useMemo(() => (data ? driverSummaries(data) : []), [data]);
   const teams = useMemo(() => (data ? teamSummaries(data) : []), [data]);
   const duos = useMemo(() => (data ? headToHeads(data) : []), [data]);
@@ -47,7 +51,7 @@ export function SeasonPage() {
   const form = data && pal ? buildFormOption(data, chartTeams, metric, pal, theme) : null;
 
   if (season.isPending) return <Loading what="season" />;
-  if (season.error || !data) return <QueryProblem error={season.error} missing={{ title: "The season summary has not been built yet", hint: 'Run "npm run season" in the project folder, then reload.' }} />;
+  if (season.error || !data) return <QueryProblem error={season.error} missing={{ title: "The season summary has not been built yet", hint: 'Standings refresh automatically when results become available.' }} />;
 
   const done = data.rounds.filter((r) => r.done);
   const colorOf = (team: string) => data.team_colors[team] ?? null;
@@ -55,8 +59,8 @@ export function SeasonPage() {
 
   return (
     <div className="mx-auto max-w-[1300px]">
-      <h1 className="text-[26px]">{`${YEAR} season`}</h1>
-      <p className="mt-1 max-w-[75ch] text-[13px] text-ink-2">{`${done.length} of ${data.rounds.length} rounds run. Results and standings are official; pace comes from verified laps, so it fills in as sessions are synced.`}</p>
+      <h1 className="text-[26px]">{`${year} season`}</h1>
+      <p className="mt-1 max-w-[75ch] text-[13px] text-ink-2">{`${done.length} of ${data.rounds.length} rounds with results. Standings come from Jolpica. Race pace appears as telemetry downloads.`}</p>
 
       <PageNav items={[{ id: "standings", label: "Standings" }, { id: "points", label: "Points" }, { id: "form", label: "Form by round" }, { id: "teammates", label: "Teammates" }]} />
 
@@ -143,8 +147,8 @@ export function SeasonPage() {
           }
           note={
             metric === "quali"
-              ? "Each team's quicker driver in qualifying, as a percentage slower than the fastest time of the session. A line falling is a car getting closer."
-              : "Each team's average race pace (median clean lap at equal fuel load) as a percentage slower than the quickest car that race. Rounds are missing until their race is synced."
+              ? "Each team's quicker driver in qualifying, as a percentage slower than the fastest time of the session. A falling line means the gap shrank."
+              : "Each team's average race pace (median clean lap with estimated fuel correction) as a percentage slower than the quickest car that race. Race pace appears as telemetry downloads."
           }
         />
         <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Teams in the form chart">
@@ -176,7 +180,7 @@ export function SeasonPage() {
       <section id="teammates" data-section className="mt-10 mb-10" aria-label="Teammates">
         <SectionHead
           title="Teammates head to head"
-          note="On the rounds both drivers ran. Positive gaps mean the first-named driver is quicker; points only count rounds both finished the race."
+          note="Positive gaps favour the first driver. Points include only rounds where both drivers finished."
         />
         <ScrollX label="Teammate comparison, scrolls sideways">
           <table className="w-full min-w-[640px] border-collapse text-[13px]">

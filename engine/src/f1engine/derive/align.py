@@ -23,7 +23,7 @@ OFFICIAL_TOLERANCE_S = 0.10
 OFFICIAL_TOLERANCE_LOOSE_S = 0.25
 STRETCH_LIMIT_S = 0.15
 MAX_POSITION_GAP_S = 0.6  # gaps up to this are bridged silently
-MAX_LAP_GAP_S = 2.0  # a lap with a longer hole in position data is not comparable
+MAX_LAP_GAP_S = 2.0  # a lap with a longer telemetry gap is not comparable
 CROSSING_SLACK_M = 150.0
 THROTTLE_SENTINEL = 100.0
 
@@ -210,7 +210,7 @@ class LapWindow:
 
 
 def lap_windows(session, track: DriverTrack, ref: geo.ReferenceLine) -> list[LapWindow]:
-    laps = session.laps.pick_drivers(track.driver)
+    laps = session.laps[session.laps["Driver"] == track.driver]
     windows: list[LapWindow] = []
     length = ref.length
     race_like = session.name in ("Race", "Sprint")
@@ -263,7 +263,10 @@ def lap_windows(session, track: DriverTrack, ref: geo.ReferenceLine) -> list[Lap
                 error_s=error,
                 standing_start=standing,
                 path_error=path_error,
-                max_gap_s=max_gap_in(track, t_start, t_end),
+                max_gap_s=max(
+                    max_gap_in(track, t_start, t_end),
+                    float(np.diff(np.r_[t_start, track.t_car[c_lo:c_hi], t_end]).max()),
+                ),
                 sector_s=(sec[0], sec[1]),
             )
         )

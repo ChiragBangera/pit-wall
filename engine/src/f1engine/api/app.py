@@ -1,26 +1,35 @@
-"""Read-only JSON API over the derived artifacts. Never imports FastF1."""
+"""Local JSON queries and archive scheduling. Network work runs in a child process."""
 
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import numpy as np
+import orjson
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi import Path as PathParam
-from fastapi.responses import FileResponse, ORJSONResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from f1engine import config
-from f1engine.derive import artifacts, cars, duel, explain, track
+from f1engine import config, refresh
+from f1engine.derive import artifacts, cars, duel, explain, track, turns
 from f1engine.derive import round as round_mod
 from f1engine.derive.profiles import lap_anchors, make_profile
 
-app = FastAPI(title="Pit Wall engine", default_response_class=ORJSONResponse)
+
+class TelemetryResponse(Response):
+    media_type = "application/json"
+
+    def render(self, content) -> bytes:
+        return orjson.dumps(content, option=orjson.OPT_SERIALIZE_NUMPY | orjson.OPT_NON_STR_KEYS)
+
+
+app = FastAPI(title="Pit Wall engine", default_response_class=TelemetryResponse, lifespan=refresh.lifespan)
 # The server has no login because it only listens on this machine. Refusing other Host headers keeps it
 # that way when a web page tries DNS rebinding (its own hostname re-pointed at 127.0.0.1) to read the API.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
@@ -47,12 +56,19 @@ def health() -> dict:
 
 @app.get("/api/schedule/{year}")
 def schedule(year: Year) -> dict:
-    path = config.DERIVED_DIR / str(year) / "schedule.json"
-    events = json.loads(path.read_text()) if path.exists() else []
-    available = artifacts.available_sessions(year)
-    for event in events:
-        event["available"] = available.get(event["round"], [])
-    return {"year": year, "events": events}
+    return {"year": year, "events": refresh.schedule(year)}
+
+
+@app.get("/api/archive")
+def archive_status() -> dict:
+    return refresh.worker.status()
+
+
+@app.post("/api/archive/{year}/{round_number}/{code}")
+def prioritize(year: Year, round_number: Round, code: SessionCodePath) -> dict:
+    job = (year, round_number, code)
+    refresh.worker.prioritize(job)
+    return refresh.worker.status()
 
 
 @app.get("/api/sessions/{year}/{round_number}/{code}")
@@ -129,6 +145,22 @@ def race_view(year: Year, round_number: Round, code: SessionCodePath) -> dict:
     return {**race, "drivers": drivers, "event": meta["event"], "session": meta["name"]}
 
 
+@app.get("/api/turns/{year}/{round_number}/{code}")
+def field_view(
+    year: Year, round_number: Round, code: SessionCodePath, basis: Literal["best", "pace"] = "best"
+) -> dict:
+    circuit = round_mod.read_circuit(year, round_number)
+    laps = artifacts.read_laps(year, round_number, code)
+    samples = artifacts.read_samples(year, round_number, code)
+    meta = artifacts.read_meta(year, round_number, code)
+    if any(v is None for v in [circuit, laps, samples, meta]):
+        raise HTTPException(404, "Session unavailable")
+    return {
+        "turns": turns.leaderboard(circuit, laps, samples, basis),
+        "noise": max(0.03, meta.get("noise_floor_s") or 0),
+    }
+
+
 @app.get("/api/track/{year}/{round_number}")
 def track_view(
     year: Year,
@@ -195,6 +227,12 @@ def session_laps(year: Year, round_number: Round, code: SessionCodePath) -> dict
     laps = artifacts.read_laps(year, round_number, code)
     if laps is None:
         raise HTTPException(404, "Session has not been prepared yet")
+    stats = artifacts.read_lapstats(year, round_number, code)
+    if stats is not None:
+        laps = laps.copy()
+        laps["comparable"] &= pd.MultiIndex.from_frame(laps[["driver", "lap"]]).isin(
+            pd.MultiIndex.from_frame(stats[["driver", "lap"]])
+        )
     return {"columns": _nullable(laps), "count": len(laps)}
 
 
@@ -238,6 +276,8 @@ def duel_view(
         if row.empty or (driver, lap) not in samples.index:
             raise HTTPException(404, f"No aligned telemetry for {driver} lap {lap} in {code}")
         row = row.iloc[0]
+        if not row["comparable"]:
+            raise HTTPException(422, f"{driver} lap {lap} is not a verified flying lap")
         sector_lines = circuit["sector_lines"] if circuit else meta["circuit"]["sector_lines"]
         anchors = lap_anchors(row, sector_lines)
         profile = make_profile(samples.loc[(driver, lap)], float(row["lap_time"]), length, anchors=anchors)
@@ -287,6 +327,9 @@ def duel_view(
                 else float(row["retime_residual_s"]),
                 "comparable": bool(row["comparable"]),
                 "weather": w,
+                "source": meta.get("source", "FastF1"),
+                "sectors": [row.get(f"sector{i}") for i in (1, 2, 3)],
+                "accel": _round(turns.acceleration(profile), 2),
                 "speed": _round(profile.speed, 1),
                 "throttle": _round(profile.throttle, 0),
                 "brake": profile.brake.astype(int).tolist(),
@@ -349,6 +392,8 @@ def duel_view(
         "delta": deltas,
         "segments": gains,
         "noise_floor_s": noise_floor,
+        "turns": turns.compare(circuit, profiles) if circuit else [],
+        "sector_lines": circuit.get("sector_lines") if circuit else None,
         "analysis": analysis,
     }
 

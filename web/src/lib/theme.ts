@@ -8,11 +8,11 @@ const listeners = new Set<() => void>();
 function readPreference(): Preference {
   try {
     const value = localStorage.getItem(KEY);
-    if (value === "light" || value === "dark") return value;
+    if (value === "light" || value === "dark" || value === "system") return value;
   } catch {
     /* storage unavailable */
   }
-  return "system";
+  return "dark";
 }
 
 function systemTheme(): Theme {
@@ -36,8 +36,7 @@ export function cycleTheme(): Preference {
   const order: Preference[] = ["system", "light", "dark"];
   const next = order[(order.indexOf(readPreference()) + 1) % order.length] ?? "system";
   try {
-    if (next === "system") localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, next);
+    localStorage.setItem(KEY, next);
   } catch {
     /* storage unavailable */
   }

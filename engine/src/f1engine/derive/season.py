@@ -78,7 +78,11 @@ def build_season(year: int) -> dict:
     for event in events:
         number = event["round"]
         policy = _fetch_policy(event)
-        race = jolpica.race_results(year, number, **policy)
+        race = (
+            jolpica.race_results(year, number, **policy)
+            if event["date"] <= datetime.now(UTC).date().isoformat()
+            else []
+        )
         if not race:
             rounds.append(
                 {
@@ -166,7 +170,11 @@ def build_season(year: int) -> dict:
                 "grid": int(s["grid"]),
                 "points": float(s["points"]),
             }
-            for s in jolpica.sprint_results(year, number, **policy)
+            for s in (
+                jolpica.sprint_results(year, number, **policy)
+                if any(s["code"] == "S" for s in event.get("sessions", []))
+                else []
+            )
         ]
         rounds.append(
             {
@@ -200,5 +208,11 @@ def build_season(year: int) -> dict:
         "team_colors": colours,
         "rounds": rounds,
     }
-    fileio.write_json(config.DERIVED_DIR / str(year) / "season.json", season)
+    target = config.DERIVED_DIR / str(year) / "season.json"
+    if target.exists():
+        previous = json.loads(target.read_text())
+        old = {r["round"] for r in previous["rounds"] if r["done"]}
+        if old - {r["round"] for r in rounds if r["done"]}:
+            return previous
+    fileio.write_json(target, season)
     return season

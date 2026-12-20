@@ -17,7 +17,7 @@ from f1engine import PIPELINE_VERSION, config, fileio
 from . import geometry as geo
 from . import noise as noise_mod
 from . import race as race_mod
-from .laps import AlignedSession, quality_report
+from .laps import AlignedSession, quality_report, screen_signals
 
 SESSION_NAMES = {
     "FP1": "Practice 1",
@@ -187,6 +187,8 @@ def build_meta(session, aligned: AlignedSession, year: int, round_number: int, c
     event = session.event
     return {
         "pipeline_version": PIPELINE_VERSION,
+        "source": getattr(session, "source", "FastF1"),
+        "timing_only": not aligned.laps["comparable"].any(),
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "year": year,
         "round": round_number,
@@ -217,6 +219,8 @@ def write_session(
 ) -> tuple[Path, bool]:
     """Write a session's artifacts. Returns the folder and whether race analytics (race.json) were written."""
     directory = session_dir(year, round_number, code)
+    if aligned.samples.empty or aligned.laps.empty:
+        raise ValueError("No aligned telemetry was published")
     fileio.write_parquet(directory / "laps.parquet", aligned.laps)
     samples = aligned.samples.astype(
         {
@@ -268,9 +272,21 @@ def _load_table(path: Path, stamp: int) -> pd.DataFrame | None:
     return pd.read_parquet(path) if stamp else None
 
 
+@lru_cache(maxsize=64)
+def _screen_cached(path: Path, stamp: int, sample_stamp: int) -> pd.DataFrame | None:
+    table = _load_table(path, stamp)
+    # Earlier archives verified the lap clock but did not check for frozen car signals.
+    if table is None or "timing_valid" in table or not sample_stamp:
+        return table
+    signals = pd.read_parquet(
+        path.with_name("samples.parquet"), columns=["driver", "lap", "t_lap", "speed", "rpm", "throttle"]
+    )
+    return screen_signals(table, signals)
+
+
 def read_laps(year: int, round_number: int, code: str) -> pd.DataFrame | None:
     path = session_dir(year, round_number, code) / "laps.parquet"
-    return _load_table(path, _stamp(path))
+    return _screen_cached(path, _stamp(path), _stamp(path.with_name("samples.parquet")))
 
 
 @lru_cache(maxsize=8)

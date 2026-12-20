@@ -24,3 +24,12 @@ __pycache__/
 
 # Verification runs (evidence screenshots and notes)
 .design-steward/
+
+# desktop binaries, generated schemas and local updater keys
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/binaries/
+/desktop/.build/
+/desktop/dist/
+*.key
+*.key.pub
